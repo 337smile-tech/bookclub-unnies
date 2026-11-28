@@ -523,9 +523,9 @@
 
     card.innerHTML =
       '<span class="video-label">이번 주 세바시 영상</span>' +
-      '<h1 class="video-title">' + esc(v.title || '제목 없는 영상') + '</h1>' +
+      '<h1 class="video-title">' + esc(v.title || '이번 주 모임 영상') + '</h1>' +
       '<p class="video-meta">' + (v.presenter ? esc(v.presenter) + ' 님이 올림' : '') +
-        (v.week ? ' · ' + fmtDay(v.week) : '') + '</p>' +
+        (v.week ? (v.presenter ? ' · ' : '') + fmtDay(v.week) : '') + '</p>' +
       '<button class="thumb-wrap" type="button" id="thumbBtn" aria-label="영상 재생">' +
         '<img src="' + esc(thumbUrl(v.videoId || extractVideoId(v.url))) + '" alt="영상 미리보기" loading="lazy" />' +
         '<span class="thumb-play" aria-hidden="true">▶</span>' +
