@@ -13,6 +13,9 @@
     데모는 localStorage·시트 모드는 updateVideo 로 저장
   · 🎥 매주 토요일 Zoom 모임 카드 — 「이번 주 모임」 맨 위에서 바로 입장(회의 818 4887 5113),
     52px+ 버튼·정확한 초대 주소·가로 넘침 0건
+  · 🔗 미리 넣어 둔 모임 시트(DEFAULT_API_URL) — 저장값이 없는 새 기기도 설정 없이 바로 연결·
+    「데모 모드」가 아니라 「시트 연결됨」, ?demo=1 로 열면 연결하지 않는 시험 모드
+  · 시트가 날짜를 ISO(2026-11-27T15:00Z)로 돌려줘도 한국 날짜(11월 28일 토)로 읽는다
 """
 import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request, struct, zlib
 from datetime import date
@@ -126,6 +129,74 @@ kb_search = 'https://search.kyobobook.co.kr/search?keyword=' + urllib.parse.quot
 try:
     with sync_playwright() as pw:
         browser = launch_browser(pw)
+
+        # ───── 0) 새 기기 — 아무 설정 없이도 미리 넣어 둔 모임 시트로 바로 연결된다 ─────
+        DEFAULT_API = ('https://script.google.com/macros/s/AKfycbycp9P1HZsCoz_XI2YqlucxXeT2fNq2tdqTHHXhWeZ9FeMQXQrXzmPXIG3sGEHkuQ/exec')
+        NAME = '순희'
+
+        def mock_all_json():
+            return urllib.request.urlopen(f'http://127.0.0.1:{API_PORT}/exec', timeout=5).read().decode('utf-8')
+
+        ctx0 = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                   is_mobile=True, has_touch=True, locale='ko-KR',
+                                   timezone_id='Asia/Seoul', service_workers='block')
+        p0 = ctx0.new_page()
+        err0 = []
+        p0.on('pageerror', lambda e: err0.append(str(e)))
+        sheets_hits = []
+
+        def route_sheet(route):
+            sheets_hits.append(route.request.url)
+            route.fulfill(status=200, content_type='application/json',
+                         headers={'access-control-allow-origin': '*'},
+                         body=mock_all_json())
+        # 진짜 모임 시트 대신 모의 서버 응답을 돌려준다 (시트를 건드리지 않으려고)
+        ctx0.route('https://script.google.com/**', route_sheet)
+
+        p0.goto(BASE + '/index.html', wait_until='load')
+        p0.wait_for_timeout(1600)
+        check('앱에 미리 넣어 둔 모임 시트 주소가 배포한 주소 그대로다',
+              p0.evaluate('window.__unnies.defaultApiUrl') == DEFAULT_API,
+              p0.evaluate('window.__unnies.defaultApiUrl'))
+        check('저장값이 없는 새 기기도 모임 시트 주소를 그대로 쓴다',
+              p0.evaluate('window.__unnies.apiUrl') == DEFAULT_API,
+              p0.evaluate('window.__unnies.apiUrl'))
+        check('새 기기가 설정 없이 바로 모임 시트로 요청한다 (action=all)',
+              bool(sheets_hits) and sheets_hits[0].startswith(DEFAULT_API) and 'action=all' in sheets_hits[0],
+              sheets_hits[:1])
+        check('새 기기의 표시가 「데모 모드」가 아니라 「시트 연결됨」이다',
+              p0.inner_text('#syncChip').strip() == '시트 연결됨'
+              and p0.get_attribute('#syncChip', 'data-state') == 'online',
+              p0.inner_text('#syncChip'))
+        if p0.locator('#nameGate').is_visible():
+            p0.fill('#gateName', NAME)
+            p0.click('#gateGo')
+            p0.wait_for_timeout(500)
+        p0.click('.tab-btn[data-tab="books"]')
+        p0.wait_for_timeout(600)
+        n0 = p0.locator('#bookList .book-item').count()
+        check('시트에서 받은 책 목록이 새 기기에 그대로 보인다 (26권 이상)', n0 >= 26, f'{n0}권')
+        check('시트의 이번 주 영상이 새 기기에 보인다',
+              'eQj7ClzdQA0' in (p0.get_attribute('#videoCard .thumb-wrap img', 'src') or '')
+              or '변주영' in p0.inner_text('.video-title'),
+              p0.inner_text('.video-title')[:50])
+        p0.click('.tab-btn[data-tab="meeting"]')
+        p0.wait_for_timeout(400)
+        check('시트가 돌려준 날짜(2026-11-27T15:00Z)를 한국 날짜 11월 28일 (토)로 읽는다',
+              '11월 28일 (토)' in p0.inner_text('#meetingKicker'), p0.inner_text('#meetingKicker'))
+        shot(p0, '00-새기기-기본연결')
+        check('새 기기 화면에서 자바스크립트 예외가 없다', len(err0) == 0, err0[:2])
+
+        # ?demo=1 로 열면 시트에 연결하지 않는다 (앱을 고칠 때 쓰는 시험 모드)
+        hits_before = len(sheets_hits)
+        p0d = ctx0.new_page()
+        p0d.goto(BASE + '/index.html?demo=1', wait_until='load')
+        p0d.wait_for_timeout(1200)
+        check('?demo=1 로 열면 시트에 요청을 보내지 않는다', len(sheets_hits) == hits_before, sheets_hits[hits_before:])
+        check('?demo=1 로 열면 표시가 「데모 모드」다', p0d.inner_text('#syncChip').strip() == '데모 모드',
+              p0d.inner_text('#syncChip'))
+        ctx0.close()
+
         ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   is_mobile=True, has_touch=True, locale='ko-KR',
                                   timezone_id='Asia/Seoul', service_workers='block')
@@ -150,7 +221,7 @@ try:
             status=200, content_type='application/json',
             body=json.dumps({'title': '자동으로 가져온 영상 제목입니다'}, ensure_ascii=False)))
 
-        page.goto(BASE + '/index.html', wait_until='load')
+        page.goto(BASE + '/index.html?demo=1', wait_until='load')
         page.wait_for_timeout(700)
 
         # 1) 이름 입력
@@ -559,6 +630,8 @@ try:
         # 14) 연결 설정 → 시트 모드
         page.click('#settingsBtn')
         page.wait_for_timeout(300)
+        check('연결 설정 창에 미리 넣어 둔 모임 주소가 채워져 있다',
+              page.input_value('#sApi') == DEFAULT_API, page.input_value('#sApi')[:60])
         page.fill('#sApi', f'http://127.0.0.1:{API_PORT}/exec')
         page.click('#settingsSave')
         page.wait_for_timeout(1600)
@@ -732,7 +805,7 @@ try:
         # 17) 넓은 화면
         ctx2 = browser.new_context(viewport={'width': 1024, 'height': 800}, locale='ko-KR')
         p2 = ctx2.new_page()
-        p2.goto(BASE + '/index.html', wait_until='load')
+        p2.goto(BASE + '/index.html?demo=1', wait_until='load')
         p2.wait_for_timeout(600)
         if p2.locator('#nameGate').is_visible():
             p2.fill('#gateName', '순희'); p2.click('#gateGo'); p2.wait_for_timeout(400)
@@ -761,7 +834,7 @@ try:
         p3 = ctx3.new_page()
         err3 = []
         p3.on('pageerror', lambda e: err3.append(str(e)))
-        p3.goto(BASE + '/index.html', wait_until='load')
+        p3.goto(BASE + '/index.html?demo=1', wait_until='load')
         p3.wait_for_timeout(600)
         if p3.locator('#nameGate').is_visible():
             p3.fill('#gateName', '순희'); p3.click('#gateGo'); p3.wait_for_timeout(400)
@@ -802,7 +875,7 @@ try:
         p4 = ctx4.new_page()
         err4 = []
         p4.on('pageerror', lambda e: err4.append(str(e)))
-        p4.goto(BASE + '/index.html', wait_until='load')
+        p4.goto(BASE + '/index.html?demo=1', wait_until='load')
         p4.wait_for_timeout(600)
         if p4.locator('#nameGate').is_visible():
             p4.fill('#gateName', '순희'); p4.click('#gateGo'); p4.wait_for_timeout(400)
@@ -824,7 +897,7 @@ try:
         p5 = ctx5.new_page()
         err5 = []
         p5.on('pageerror', lambda e: err5.append(str(e)))
-        p5.goto(BASE + '/index.html', wait_until='load')
+        p5.goto(BASE + '/index.html?demo=1', wait_until='load')
         p5.wait_for_timeout(600)
         if p5.locator('#nameGate').is_visible():
             p5.fill('#gateName', '순희'); p5.click('#gateGo'); p5.wait_for_timeout(400)
@@ -868,7 +941,7 @@ try:
         p6 = ctx6.new_page()
         err6 = []
         p6.on('pageerror', lambda e: err6.append(str(e)))
-        p6.goto(BASE + '/index.html', wait_until='load')
+        p6.goto(BASE + '/index.html?demo=1', wait_until='load')
         p6.wait_for_timeout(700)
         if p6.locator('#nameGate').is_visible():
             p6.fill('#gateName', '순희'); p6.click('#gateGo'); p6.wait_for_timeout(400)
@@ -966,7 +1039,7 @@ try:
             con7.append(text)
         p7.on('console', on_console7)
 
-        p7.goto(BASE + '/index.html', wait_until='load')
+        p7.goto(BASE + '/index.html?demo=1', wait_until='load')
         p7.wait_for_timeout(700)
         if p7.locator('#nameGate').is_visible():
             p7.fill('#gateName', '순희'); p7.click('#gateGo'); p7.wait_for_timeout(400)
@@ -1203,7 +1276,7 @@ try:
         p8 = ctx8.new_page()
         err8 = []
         p8.on('pageerror', lambda e: err8.append(str(e)))
-        p8.goto(BASE + '/index.html', wait_until='load')
+        p8.goto(BASE + '/index.html?demo=1', wait_until='load')
         p8.wait_for_timeout(700)
         if p8.locator('#nameGate').is_visible():
             p8.fill('#gateName', '순희'); p8.click('#gateGo'); p8.wait_for_timeout(400)

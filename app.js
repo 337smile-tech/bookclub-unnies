@@ -19,6 +19,23 @@
 
   const DAY = 24 * 60 * 60 * 1000;
 
+  /* ---------- 기본 연결 주소 (구글 시트) ----------
+     언니들이 아무 설정 없이도 바로 함께 쓰도록, 배포해 둔 웹 앱 주소를 미리 넣어 둡니다.
+     ⚙️ 연결 설정에서 다른 주소를 넣으면 그 주소를 먼저 씁니다.
+     주소 뒤에 ?demo=1 을 붙여 열면 시트 없이 이 폰에만 저장하는 모드로 열립니다(시험용). */
+  const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbycp9P1HZsCoz_XI2YqlucxXeT2fNq2tdqTHHXhWeZ9FeMQXQrXzmPXIG3sGEHkuQ/exec';
+
+  function wantsDemoMode() {
+    return /[?&]demo=1(&|$)/.test(location.search);
+  }
+
+  /* 이 기기에 저장된 주소가 있으면 그것을, 없으면 미리 넣어 둔 모임 주소를 씁니다. */
+  function savedApiUrl() {
+    const saved = (lsGet(LS.api) || '').trim();
+    if (saved) return saved;
+    return wantsDemoMode() ? '' : DEFAULT_API_URL;
+  }
+
   /* 기본 도서 목록(시드)이 바뀔 때마다 이 숫자를 올립니다.
      이미 데모 모드로 쓰던 기기도 새 순서·기간·제목을 한 번 받아 갑니다.
      (읽은 진도 progress·한 문장 oneLiner·내가 추가한 책은 그대로 둡니다) */
@@ -157,7 +174,7 @@
   let state = loadState();
   let me = lsGet(LS.me) || '';
   let reorderMode = false; // ↕️ 순서 바꾸기 모드
-  let apiUrl = (lsGet(LS.api) || '').trim();
+  let apiUrl = savedApiUrl();
   let clubCode = lsGet(LS.code) || '';
   let pending = readJSON(LS.pending, []);
   let syncState = 'demo'; // demo | online | error | loading
@@ -197,7 +214,20 @@
 
   function parseDay(s) {
     if (!s) return null;
-    const m = String(s).match(/(\d{4})-(\d{2})-(\d{2})/);
+    const str = String(s);
+    /* 시트가 날짜를 ISO(예: 2026-11-27T15:00:00.000Z = 한국 시간 11월 28일)로 돌려주면
+       우리 시간(한국) 기준 날짜로 읽습니다. 그대로 읽으면 하루 앞당겨 보입니다. */
+    if (/T\d{2}:\d{2}/.test(str)) {
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) {
+        const zoned = /(Z|[+-]\d{2}:?\d{2})\s*$/.test(str);
+        const base = zoned ? new Date(d.getTime() + 9 * 60 * 60 * 1000) : d;
+        return zoned
+          ? new Date(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 12, 0, 0)
+          : new Date(base.getFullYear(), base.getMonth(), base.getDate(), 12, 0, 0);
+      }
+    }
+    const m = str.match(/(\d{4})-(\d{2})-(\d{2})/);
     if (!m) return null;
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
   }
@@ -1855,14 +1885,16 @@
 
   /* ---------- 설정 ---------- */
   function openSettings() {
-    $('#sApi').value = apiUrl;
+    $('#sApi').value = apiUrl || DEFAULT_API_URL;
     $('#sCode').value = clubCode;
     $('#sName').value = me;
     openModal('settingsModal');
   }
 
   async function saveSettings() {
-    apiUrl = $('#sApi').value.trim();
+    const typed = $('#sApi').value.trim();
+    /* 비워 두면 미리 넣어 둔 모임 주소로 연결합니다 (예전에 빈 값으로 저장된 기기도 마찬가지) */
+    apiUrl = typed || (wantsDemoMode() ? '' : DEFAULT_API_URL);
     clubCode = $('#sCode').value.trim();
     const nm = $('#sName').value.trim();
     if (nm && nm !== me) { me = nm; lsSet(LS.me, me); }
@@ -2059,6 +2091,8 @@
     get pickedTitle() { return pickedTitle; },
     get reorderMode() { return reorderMode; },
     get seedVersion() { return SEED_VERSION; },
+    get apiUrl() { return apiUrl; },
+    get defaultApiUrl() { return DEFAULT_API_URL; },
     get photos() { return state.photos || []; },
     get lastPhoto() { return lastPhotoInfo; },
     get editingVideoId() { return editingVideoId; },

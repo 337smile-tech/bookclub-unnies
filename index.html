@@ -39,7 +39,7 @@
   </div>
   <div class="sync-row">
     <button id="fontToggle" class="pill pill-sm" type="button" aria-pressed="false" title="글씨를 더 크게 보기">가+ 크게 보기</button>
-    <span id="syncChip" class="sync-chip" data-state="demo">데모 모드</span>
+    <span id="syncChip" class="sync-chip" data-state="loading">연결 중…</span>
     <button id="settingsBtn" class="link-btn" type="button">⚙️ 연결 설정</button>
   </div>
 </header>
@@ -300,11 +300,11 @@
 <div id="settingsModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
   <div class="modal-box">
     <h2 class="modal-title" id="settingsTitle">⚙️ 연결 설정</h2>
-    <p class="modal-sub">구글 시트 주소를 넣으면 언니들 모두의 기록이 함께 저장돼요. 그전에도 이 폰 안에서 모든 기능이 그대로 작동해요.</p>
+    <p class="modal-sub">모임 구글 시트로 바로 연결돼 있어요. 이대로 두시면 언니들 모두의 기록이 함께 저장됩니다.</p>
 
     <label class="field-label" for="sApi">구글 시트(Apps Script) 주소</label>
     <input id="sApi" type="text" inputmode="url" placeholder="https://script.google.com/macros/s/.../exec" />
-    <p class="field-help">비워 두면 <b>데모 모드</b>(이 기기에만 저장)로 써요.</p>
+    <p class="field-help">모임 시트 주소가 미리 들어 있어요. <b>그대로 두시면 됩니다.</b></p>
 
     <label class="field-label" for="sCode">모임 입장 코드 <span class="opt">(있을 때만)</span></label>
     <input id="sCode" type="text" placeholder="예: 2027" />

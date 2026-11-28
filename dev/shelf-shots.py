@@ -37,7 +37,7 @@ with sync_playwright() as pw:
                         is_mobile=True, has_touch=True, locale='ko-KR', timezone_id='Asia/Seoul',
                         service_workers='block')
     p = ctx.new_page()
-    p.goto(f'http://127.0.0.1:{PORT}/index.html', wait_until='load')
+    p.goto(f'http://127.0.0.1:{PORT}/index.html?demo=1', wait_until='load')
     p.wait_for_timeout(700)
     p.fill('#gateName', 'Star')
     p.click('#gateGo')
