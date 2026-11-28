@@ -8,6 +8,9 @@
   · ↕️ 순서 바꾸기 — ⬆️/⬇️로 이웃한 책과 순서·기간이 맞바뀌고 새로고침해도 유지
   · 📚 내가 다 읽은 책장 — '다 읽었어요'를 누르면 표지가 원목 선반으로 날아가 꽂힌다
   · 📸 우리 앨범 — 카드엔 사진+날짜만, 오늘 빈 자리를 누르면 창 없이 바로 사진이 들어간다(42,000자 이하 축소)·크게 보기·삭제·새로고침 유지
+  · 🎬 이번 주 영상(eQj7ClzdQA0) 교체·예전 예시 영상 한 번 갱신
+  · ✏️ 영상 링크 수정 — 이번 주 모임·지난 이야기에서 열어 새 링크로 고치면 제목까지 새로,
+    데모는 localStorage·시트 모드는 updateVideo 로 저장
 """
 import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request, struct, zlib
 from datetime import date
@@ -154,6 +157,22 @@ try:
         check('올리기 버튼이 크다 (높이 56px 이상)', btn_h >= 56, f'{btn_h:.0f}px')
         shot(page, '02-이번주모임')
 
+        # 2b) 이번 주 영상이 새 영상(eQj7ClzdQA0)으로 바뀌었는지 + 「링크 수정」 버튼
+        new_thumb = page.get_attribute('#videoCard .thumb-wrap img', 'src')
+        check('이번 주 영상 썸네일이 새 영상(eQj7ClzdQA0)이다', 'eQj7ClzdQA0' in (new_thumb or ''), new_thumb)
+        watch_href = page.get_attribute('#videoCard .video-actions a', 'href')
+        check('「▶ 유튜브에서 보기」가 새 영상 주소로 연결된다',
+              watch_href == 'https://www.youtube.com/watch?v=eQj7ClzdQA0', watch_href)
+        vtitle = page.inner_text('.video-title')
+        check('이번 주 영상 제목이 변주영 대표 영상이다', '변주영' in vtitle and '세바시 2165회' in vtitle, vtitle[:80])
+        seeded = page.evaluate("window.__unnies.state.videos.find(v => v.id === 'v_sample_01')")
+        check('시드 영상의 videoId·url 이 새 영상이다',
+              bool(seeded) and seeded['videoId'] == 'eQj7ClzdQA0' and 'eQj7ClzdQA0' in seeded['url'], seeded)
+        check('이번 주 영상 카드에 「✏️ 영상 링크 수정」 버튼이 있다',
+              page.locator('#videoCard [data-edit-video]').is_visible())
+        edit_h = page.evaluate("document.querySelector('#videoCard [data-edit-video]').getBoundingClientRect().height")
+        check('「영상 링크 수정」 버튼 높이 52px 이상', edit_h >= 52, f'{edit_h:.0f}px')
+
         # 3) 큰 글씨
         fs = page.evaluate("getComputedStyle(document.body).fontSize")
         tabh = page.evaluate("document.querySelector('.tab-btn').getBoundingClientRect().height")
@@ -176,6 +195,49 @@ try:
         shot(page, '02b-여기서보기')
         page.reload(wait_until='load')
         page.wait_for_timeout(900)
+
+        # 4b) ✏️ 영상 링크 수정 — 기존 링크·올린 사람이 채워진 창에서 새 링크로
+        page.click('#videoCard [data-edit-video]')
+        page.wait_for_timeout(500)
+        check('「링크 수정」을 누르면 영상 창이 수정 모드로 열린다',
+              page.locator('#videoModal').is_visible() and '수정' in page.inner_text('#videoModalTitle'),
+              page.inner_text('#videoModalTitle'))
+        check('수정 창에 기존 유튜브 링크가 채워져 있다', 'eQj7ClzdQA0' in page.input_value('#vUrl'),
+              page.input_value('#vUrl'))
+        check('수정 창에 기존 올린 사람이 채워져 있다', page.input_value('#vPresenter') == 'Star',
+              page.input_value('#vPresenter'))
+        check('수정 창에 기존 영상 제목이 그대로 보인다', '변주영' in page.inner_text('#vPreviewTitle'),
+              page.inner_text('#vPreviewTitle')[:80])
+        check('수정 창의 저장 버튼 이름이 「고친 내용 저장」이다', '고친 내용' in page.inner_text('#videoSubmit'),
+              page.inner_text('#videoSubmit'))
+        shot(page, '02c-영상링크수정')
+        page.fill('#vUrl', 'https://youtu.be/3JZ_D3ELwOQ?si=edit')
+        page.wait_for_timeout(900)
+        check('새 링크를 넣으면 제목을 새로 가져온다', '자동으로 가져온 영상 제목' in page.inner_text('#vPreviewTitle'),
+              page.inner_text('#vPreviewTitle'))
+        page.click('#videoSubmit')
+        page.wait_for_timeout(800)
+        check('고쳐도 영상이 새로 추가되지 않고 그대로 1건이다',
+              page.evaluate('window.__unnies.state.videos.length') == 1,
+              page.evaluate('window.__unnies.state.videos.length'))
+        check('고치면 카드 제목이 새 제목으로 바뀐다', '자동으로 가져온 영상 제목' in page.inner_text('.video-title'),
+              page.inner_text('.video-title')[:60])
+        check('고치면 썸네일이 새 영상으로 바뀐다',
+              '3JZ_D3ELwOQ' in (page.get_attribute('#videoCard .thumb-wrap img', 'src') or ''),
+              page.get_attribute('#videoCard .thumb-wrap img', 'src'))
+        check('고치면 「유튜브에서 보기」도 새 영상으로 바뀐다',
+              page.get_attribute('#videoCard .video-actions a', 'href') == 'https://www.youtube.com/watch?v=3JZ_D3ELwOQ',
+              page.get_attribute('#videoCard .video-actions a', 'href'))
+        saved_v = page.evaluate("JSON.parse(localStorage.getItem('unnies_state_v1')).videos[0]")
+        check('데모 모드: 고친 링크가 이 폰(localStorage)에 저장된다',
+              saved_v['videoId'] == '3JZ_D3ELwOQ' and saved_v['title'] == '자동으로 가져온 영상 제목입니다', saved_v)
+        check('고친 뒤에도 영상 id·주차는 그대로다',
+              saved_v['id'] == 'v_sample_01' and saved_v['week'] == '2026-11-28', saved_v)
+        page.reload(wait_until='load')
+        page.wait_for_timeout(1000)
+        check('새로고침해도 고친 영상 링크가 그대로다',
+              '3JZ_D3ELwOQ' in (page.get_attribute('#videoCard .thumb-wrap img', 'src') or ''),
+              page.get_attribute('#videoCard .thumb-wrap img', 'src'))
 
         # 5) 도서실 — 표지 + 교보문고
         page.click('.tab-btn[data-tab="books"]')
@@ -403,6 +465,39 @@ try:
         page.wait_for_timeout(300)
         check('지난 영상을 펼치면 다시 보기 버튼이 있다',
               page.locator('#archiveList .archive-body .btn').first.is_visible())
+
+        # 지난 영상에도 「✏️ 링크 수정」 버튼
+        n_arc_edit = page.locator('#archiveList [data-edit-video]').count()
+        check('지난 이야기 영상마다 「링크 수정」 버튼이 있다', n_arc_edit == n_arc, f'{n_arc_edit}개 / 영상 {n_arc}개')
+        arc_h = page.evaluate("""(() => {
+            const bs = Array.from(document.querySelectorAll('#archiveList .archive-body .btn'));
+            return bs.length ? Math.min.apply(null, bs.map(b => b.getBoundingClientRect().height)) : 0;
+        })()""")
+        check('지난 이야기의 버튼(다시 보기·링크 수정) 높이 52px 이상', arc_h >= 52, f'{arc_h:.0f}px')
+
+        page.locator('#archiveList .archive-item').nth(1).locator('summary').click()
+        page.wait_for_timeout(300)
+        page.locator('#archiveList .archive-item').nth(1).locator('[data-edit-video]').click()
+        page.wait_for_timeout(400)
+        check('지난 영상의 「링크 수정」을 누르면 그 영상 링크가 채워진 창이 열린다',
+              page.locator('#videoModal').is_visible() and page.input_value('#vUrl') != '',
+              page.input_value('#vUrl'))
+        page.fill('#vUrl', 'https://www.youtube.com/watch?v=9bZkp7q19f0')
+        page.wait_for_timeout(900)
+        page.click('#videoSubmit')
+        page.wait_for_timeout(700)
+        check('지난 영상 링크를 고치면 그 영상만 바뀐다',
+              page.evaluate('window.__unnies.state.videos[1].videoId') == '9bZkp7q19f0',
+              page.evaluate('window.__unnies.state.videos[1].videoId'))
+        check('제목을 못 가져오면 「이번 주 모임 영상」으로 안전하게 저장된다',
+              page.evaluate('window.__unnies.state.videos[1].title') == '이번 주 모임 영상',
+              page.evaluate('window.__unnies.state.videos[1].title'))
+        check('지난 영상을 고쳐도 이번 주 영상은 그대로다',
+              page.evaluate('window.__unnies.state.videos[0].videoId') == '3JZ_D3ELwOQ',
+              page.evaluate('window.__unnies.state.videos[0].videoId'))
+        check('지난 영상을 고쳐도 영상 수는 그대로다',
+              page.evaluate('window.__unnies.state.videos.length') == n_arc,
+              page.evaluate('window.__unnies.state.videos.length'))
         check('책 한 문장 모아보기가 있다', page.locator('#oneLinerList .oneliner').count() >= 1)
         shot(page, '08-지난이야기')
 
@@ -428,6 +523,33 @@ try:
         href2 = page.get_attribute('#currentBook .kb-btn', 'href')
         check('시트 모드에서도 교보문고 링크가 살아 있다', href2 == B00_LINK, href2)
         shot(page, '10-새로고침후')
+
+        # 15b) 시트 연결 모드 — 링크 수정이 시트(모의 서버)에도 저장된다 (updateVideo)
+        page.click('.tab-btn[data-tab="meeting"]')
+        page.wait_for_timeout(400)
+        check('시트 모드에서도 이번 주 영상이 새 영상(eQj7ClzdQA0)이다',
+              'eQj7ClzdQA0' in (page.get_attribute('#videoCard .thumb-wrap img', 'src') or ''),
+              page.get_attribute('#videoCard .thumb-wrap img', 'src'))
+        page.click('#videoCard [data-edit-video]')
+        page.wait_for_timeout(400)
+        page.fill('#vUrl', 'https://youtu.be/ScMzIvxBSi4')
+        page.wait_for_timeout(900)
+        page.click('#videoSubmit')
+        page.wait_for_timeout(1300)
+        try:
+            remote = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{API_PORT}/exec', timeout=5).read().decode('utf-8'))
+            rv = {v['id']: v for v in remote.get('videos', [])}
+            got = rv.get('v_sample_01') or {}
+            check('시트(모의 서버)에 updateVideo 로 고친 링크가 저장된다',
+                  got.get('videoId') == 'ScMzIvxBSi4' and 'ScMzIvxBSi4' in str(got.get('url')),
+                  {k: got.get(k) for k in ('id', 'url', 'videoId', 'title')})
+        except Exception as e:
+            check('시트(모의 서버)에 updateVideo 로 고친 링크가 저장된다', False, e)
+        check('시트 모드에서 고쳐도 영상이 늘어나지 않는다',
+              page.evaluate('window.__unnies.state.videos.length') == 2,
+              page.evaluate('window.__unnies.state.videos.length'))
+        page.click('.tab-btn[data-tab="books"]')
+        page.wait_for_timeout(400)
 
         # ───────── ↕️ 책 순서 바꾸기 ─────────
         page.click('#reorderToggle')
@@ -1019,6 +1141,61 @@ try:
         check('앨범 화면에서 자바스크립트 예외가 없다', len(err7) == 0, err7[:2])
         check('앨범 화면에서 콘솔 오류 0건', len(con7) == 0, con7[:2])
         ctx7.close()
+
+        # 23) 예전 예시 영상만 새 이번 주 영상으로 한 번 바뀐다 (사용자가 올린 영상은 그대로)
+        ctx8 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
+                                   locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
+        p8 = ctx8.new_page()
+        err8 = []
+        p8.on('pageerror', lambda e: err8.append(str(e)))
+        p8.goto(BASE + '/index.html', wait_until='load')
+        p8.wait_for_timeout(700)
+        if p8.locator('#nameGate').is_visible():
+            p8.fill('#gateName', '순희'); p8.click('#gateGo'); p8.wait_for_timeout(400)
+
+        old_video = {
+            'id': 'v_sample_01', 'week': '2026-11-28',
+            'title': '인생의 중요한 갈림길에서 후회 없는 선택을 내리는 심리학적 방법 | 이동귀 교수 | 세바시 인생질문 346회',
+            'url': 'https://www.youtube.com/watch?v=qaSbN4QWcZY', 'videoId': 'qaSbN4QWcZY',
+            'presenter': 'Star', 'createdAt': '2026-11-28T05:45:00+09:00'
+        }
+        p8.evaluate("""(old) => {
+            const st = JSON.parse(localStorage.getItem('unnies_state_v1'));
+            st.videos = [old];
+            localStorage.setItem('unnies_state_v1', JSON.stringify(st));
+            localStorage.removeItem('unnies_video_seed_v1');
+            localStorage.removeItem('unnies_api_v1');
+        }""", old_video)
+        p8.reload(wait_until='load')
+        p8.wait_for_timeout(1200)
+        mig = p8.evaluate('window.__unnies.state.videos')
+        check('예전 예시 영상이 저장된 기기도 새 이번 주 영상으로 바뀐다',
+              len(mig) == 1 and mig[0]['videoId'] == 'eQj7ClzdQA0' and '변주영' in mig[0]['title'], mig)
+        check('바꿀 때 올린 사람·주차는 그대로 둔다',
+              mig[0]['presenter'] == 'Star' and mig[0]['week'] == '2026-11-28', mig[0])
+        check('한 번 바꾼 뒤에는 다시 바뀌지 않는다 (기기에 표시가 남는다)',
+              p8.evaluate("localStorage.getItem('unnies_video_seed_v1')") == '1')
+        check('바뀐 영상이 화면에도 보인다', 'eQj7ClzdQA0' in (p8.get_attribute('#videoCard .thumb-wrap img', 'src') or ''))
+
+        p8.evaluate("""(old) => {
+            const st = JSON.parse(localStorage.getItem('unnies_state_v1'));
+            st.videos = [old, {id: 'v_mine', week: '2026-11-28', title: '내가 직접 올린 영상',
+                               url: 'https://youtu.be/aaaaaaaaaaa', videoId: 'aaaaaaaaaaa',
+                               presenter: '순희', createdAt: '2026-11-28T16:00:00+09:00'}];
+            localStorage.setItem('unnies_state_v1', JSON.stringify(st));
+            localStorage.removeItem('unnies_video_seed_v1');
+        }""", old_video)
+        p8.reload(wait_until='load')
+        p8.wait_for_timeout(1200)
+        mig2 = p8.evaluate('window.__unnies.state.videos')
+        mine = [v for v in mig2 if v['id'] == 'v_mine']
+        seed_row = [v for v in mig2 if v['id'] == 'v_sample_01']
+        check('내가 직접 올린 영상은 그대로 둔다',
+              len(mine) == 1 and mine[0]['videoId'] == 'aaaaaaaaaaa' and mine[0]['title'] == '내가 직접 올린 영상', mine)
+        check('예전 예시 영상만 새 이번 주 영상으로 바뀐다',
+              len(seed_row) == 1 and seed_row[0]['videoId'] == 'eQj7ClzdQA0', seed_row)
+        check('영상 시드 갱신에서 자바스크립트 예외가 없다', len(err8) == 0, err8[:2])
+        ctx8.close()
 
         browser.close()
 finally:

@@ -13,7 +13,8 @@
     code: 'unnies_code_v1',
     font: 'unnies_font_v1',
     pending: 'unnies_pending_v1',
-    seed: 'unnies_seed_v1'
+    seed: 'unnies_seed_v1',
+    videoSeed: 'unnies_video_seed_v1'
   };
 
   const DAY = 24 * 60 * 60 * 1000;
@@ -91,15 +92,47 @@
 
   const COVER_PLACEHOLDER = 'icons/cover-placeholder.svg';
 
+  /* 이번 주 영상(시드). 주차 영상이 바뀌면 이 값과 VIDEO_SEED_VERSION 을 함께 올립니다.
+     이미 데모 데이터를 저장해 둔 기기도 예전 예시 영상만 새 이번 주 영상으로 한 번 바꿔 줍니다.
+     (사용자가 직접 올린 영상은 건드리지 않습니다) */
+  const VIDEO_SEED_VERSION = 1;
   const SEED_VIDEO = {
     id: 'v_sample_01',
     week: '2026-11-28',
-    title: '인생의 중요한 갈림길에서 후회 없는 선택을 내리는 심리학적 방법 | 이동귀 교수 | 세바시 인생질문 346회',
-    url: 'https://www.youtube.com/watch?v=qaSbN4QWcZY',
-    videoId: 'qaSbN4QWcZY',
+    title: '영어를 들으면 웃기만 했던 공무원이 글로벌 캠퍼스의 대표가 된 비결 | 변주영 인천글로벌캠퍼스운영재단 대표이사 | 연결 끈기 가능성 | 세바시 2165회',
+    url: 'https://youtu.be/eQj7ClzdQA0?si=PvCOu0r-wfTUBfEA',
+    videoId: 'eQj7ClzdQA0',
     presenter: 'Star',
     createdAt: '2026-11-28T05:45:00+09:00'
   };
+
+  /* 예전 판에 들어 있던 예시 영상 — 저장된 기기에서 새 이번 주 영상으로 한 번 바꾼다 */
+  const LEGACY_SEED_VIDEO_IDS = { v_sample_01: true };
+  const LEGACY_SEED_VIDEO_KEY = 'qaSbN4QWcZY';
+
+  function seedVideoRow() {
+    return JSON.parse(JSON.stringify(SEED_VIDEO));
+  }
+
+  function isLegacySeedVideo(v) {
+    if (!v) return false;
+    if (LEGACY_SEED_VIDEO_IDS[v.id]) return true;
+    return v.videoId === LEGACY_SEED_VIDEO_KEY && String(v.id || '').indexOf('v_sample') === 0;
+  }
+
+  /* 예전 예시 영상이 남아 있는 기기만 새 이번 주 영상으로 바꾼다. */
+  function migrateSeedVideo(list) {
+    const arr = (list || []).filter(Boolean);
+    const i = arr.findIndex(isLegacySeedVideo);
+    if (i < 0) return arr;
+    const next = seedVideoRow();
+    // 이미 고쳐 둔 주차·올린 사람은 살린다
+    next.week = arr[i].week || next.week;
+    next.presenter = arr[i].presenter || next.presenter;
+    next.createdAt = arr[i].createdAt || next.createdAt;
+    arr[i] = next;
+    return arr;
+  }
 
   const SEED_STATE = {
     books: SEED_BOOKS.map(b => ({ ...b, updatedAt: '2026-11-28T05:45:00+09:00' })),
@@ -284,6 +317,7 @@
       const fresh = JSON.parse(JSON.stringify(SEED_STATE));
       fresh.books = withBookMedia(fresh.books);
       lsSet(LS.seed, String(SEED_VERSION));
+      lsSet(LS.videoSeed, String(VIDEO_SEED_VERSION));
       return fresh;
     }
     const books = fixBookTitles(withBookMedia(saved.books || []));
@@ -293,9 +327,15 @@
       lsSet(LS.seed, String(SEED_VERSION));
       seedMigrated = true;
     }
+    // 예전 시드로 저장된 기기라면 이번 주 예시 영상을 새 영상으로 한 번 바꾼다
+    let videos = saved.videos || [];
+    if (Number(lsGet(LS.videoSeed) || 0) !== VIDEO_SEED_VERSION) {
+      videos = migrateSeedVideo(videos);
+      lsSet(LS.videoSeed, String(VIDEO_SEED_VERSION));
+    }
     return {
       books: books,
-      videos: saved.videos || [],
+      videos: videos,
       comments: saved.comments || [],
       progress: saved.progress || [],
       photos: Array.isArray(saved.photos) ? dropDemoPhotos(saved.photos) : []
@@ -856,8 +896,12 @@
     card.innerHTML =
       '<span class="video-label">이번 주 세바시 영상</span>' +
       '<h1 class="video-title">' + esc(v.title || '이번 주 모임 영상') + '</h1>' +
-      '<p class="video-meta">' + (v.presenter ? esc(v.presenter) + ' 님이 올림' : '') +
-        (v.week ? (v.presenter ? ' · ' : '') + fmtDay(v.week) : '') + '</p>' +
+      '<div class="video-head">' +
+        '<p class="video-meta">' + (v.presenter ? esc(v.presenter) + ' 님이 올림' : '') +
+          (v.week ? (v.presenter ? ' · ' : '') + fmtDay(v.week) : '') + '</p>' +
+        '<button class="btn btn-ghost video-edit" type="button" data-edit-video="' + esc(v.id) + '"' +
+          ' aria-label="' + esc((v.title || '이번 주 영상') + ' 링크 수정') + '">✏️ 수정</button>' +
+      '</div>' +
       '<button class="thumb-wrap" type="button" id="thumbBtn" aria-label="영상 재생">' +
         '<img src="' + esc(thumbUrl(v.videoId || extractVideoId(v.url))) + '" alt="영상 미리보기" loading="lazy" />' +
         '<span class="thumb-play" aria-hidden="true">▶</span>' +
@@ -1160,7 +1204,11 @@
           (v.presenter ? '<span class="archive-sub">' + esc(v.presenter) + ' 님이 올림</span>' : '') +
         '</summary>' +
         '<div class="archive-body">' +
-          '<a class="btn btn-ghost btn-lg btn-block" style="margin-top:12px" href="' + esc(vid ? watchUrl(vid) : v.url) + '" target="_blank" rel="noopener">▶ 그때 영상 다시 보기</a>' +
+          '<div class="archive-actions">' +
+            '<a class="btn btn-ghost btn-lg btn-block" href="' + esc(vid ? watchUrl(vid) : v.url) + '" target="_blank" rel="noopener">▶ 그때 영상 다시 보기</a>' +
+            '<button class="btn btn-ghost btn-lg btn-block archive-edit" type="button" data-edit-video="' + esc(v.id) + '"' +
+              ' aria-label="' + esc('「' + (v.title || '영상') + '」 링크 수정') + '">✏️ 링크 수정</button>' +
+          '</div>' +
         '</div></details>';
     }).join('');
   }
@@ -1517,9 +1565,15 @@
   let titleAfter = null;      // 제목을 받아 오는 중인 약속
   let pickedTitle = '';       // 지금 링크에서 받아 온 제목
   const titleCache = {};      // videoId → 제목 (한 번 받은 건 다시 안 물음)
+  let editingVideoId = null;  // 링크를 고치는 중인 영상 (없으면 새로 올리기)
 
-  function openVideoForm() {
-    $('#videoForm').reset();
+  /* 영상 올리기 창. videoId 를 주면 그 영상의 링크를 고치는 창으로 열립니다. */
+  function openVideoForm(videoId) {
+    const v = videoId ? state.videos.find(x => x && x.id === videoId) : null;
+    editingVideoId = v ? v.id : null;
+
+    const form = $('#videoForm');
+    if (form) form.reset();
     $('#vPreview').hidden = true;
     $('#vPreview').innerHTML = '';
     $('#vPreviewTitle').hidden = true;
@@ -1528,7 +1582,24 @@
     pickedTitle = '';
     titleAfter = null;
     titleSeq += 1;
-    $('#vPresenter').value = me || '';
+
+    const titleEl = $('#videoModalTitle');
+    const submitEl = $('#videoSubmit');
+
+    if (v) {
+      if (titleEl) titleEl.textContent = '✏️ 영상 링크 수정';
+      if (submitEl) submitEl.textContent = '고친 내용 저장';
+      $('#vUrl').value = v.url || (v.videoId ? watchUrl(v.videoId) : '');
+      $('#vPresenter').value = v.presenter || me || '';
+      // 이미 아는 제목은 다시 물어보지 않는다 (그대로 저장하면 제목이 바뀌지 않게)
+      const id = v.videoId || extractVideoId(v.url);
+      if (id && v.title) titleCache[id] = v.title;
+      updatePreview();
+    } else {
+      if (titleEl) titleEl.textContent = '📺 이번 주 영상 올리기';
+      if (submitEl) submitEl.textContent = '올리기';
+      $('#vPresenter').value = me || '';
+    }
     openModal('videoModal');
   }
 
@@ -1613,8 +1684,29 @@
       } catch (e) { /* 그냥 기본 제목으로 */ }
     }
 
-    const title = pickedTitle || titleCache[id] || '이번 주 모임 영상';
     const presenter = $('#vPresenter').value.trim() || me || '';
+
+    // 링크 고치기 — 새 영상으로 갈아 끼우고 제목도 새로 가져온다
+    if (editingVideoId) {
+      const v = state.videos.find(x => x && x.id === editingVideoId);
+      editingVideoId = null;
+      if (!v) { closeModal('videoModal'); toast('고칠 영상을 찾지 못했어요.'); return; }
+      const oldId = v.videoId || extractVideoId(v.url);
+      v.url = url;
+      v.videoId = id;
+      v.title = pickedTitle || titleCache[id] || (id === oldId ? (v.title || '') : '') || '이번 주 모임 영상';
+      v.presenter = presenter;
+      v.updatedAt = new Date().toISOString();
+      saveState();
+      closeModal('videoModal');
+      renderAll();
+      if (!me && presenter) { me = presenter; lsSet(LS.me, me); renderMe(); }
+      toast('✏️ 영상 링크를 고쳤어요.');
+      push('updateVideo', { id: v.id, url: v.url, videoId: v.videoId, title: v.title, presenter: v.presenter });
+      return;
+    }
+
+    const title = pickedTitle || titleCache[id] || '이번 주 모임 영상';
 
     const row = {
       id: newId('v'),
@@ -1797,6 +1889,7 @@
     state = JSON.parse(JSON.stringify(SEED_STATE));
     pending = [];
     lsSet(LS.seed, String(SEED_VERSION));
+    lsSet(LS.videoSeed, String(VIDEO_SEED_VERSION));
     saveState();
     savePending();
     closeModal('settingsModal');
@@ -1874,7 +1967,7 @@
     $('#gateGo').addEventListener('click', submitGate);
     $('#gateName').addEventListener('keydown', e => { if (e.key === 'Enter') submitGate(); });
 
-    $('#openVideoForm').addEventListener('click', openVideoForm);
+    $('#openVideoForm').addEventListener('click', () => openVideoForm(null));
     $('#openPhotoForm').addEventListener('click', openPhotoForm);
     $('#photoFile').addEventListener('change', onPhotoPicked);
     const quickInput = $('#quickPhotoFile');
@@ -1897,6 +1990,14 @@
     $('#vUrl').addEventListener('input', schedulePreview);
     $('#vUrl').addEventListener('paste', schedulePreview);
     $('#vUrl').addEventListener('blur', updatePreview);
+
+    // 영상 카드·지난 이야기의 「✏️ 링크 수정」
+    document.addEventListener('click', e => {
+      const hit = e.target && e.target.closest ? e.target.closest('[data-edit-video]') : null;
+      if (!hit) return;
+      e.preventDefault();
+      openVideoForm(hit.dataset.editVideo);
+    });
 
     $('#confirmYes').addEventListener('click', () => answerConfirm(true));
     $('#confirmNo').addEventListener('click', () => answerConfirm(false));
@@ -1960,7 +2061,8 @@
     get seedVersion() { return SEED_VERSION; },
     get photos() { return state.photos || []; },
     get lastPhoto() { return lastPhotoInfo; },
-    linkOf, coverOf, setProgress, switchTab, applyFont, moveBook, setReorderMode,
+    get editingVideoId() { return editingVideoId; },
+    linkOf, coverOf, setProgress, switchTab, applyFont, moveBook, setReorderMode, openVideoForm,
     renderShelf, myDoneBooks, focusBook, refreshSeedBooks,
     renderAlbum, compressPhoto, openLightbox, openPhotoForm, deletePhoto, sortedPhotos, startQuickPhoto
   };

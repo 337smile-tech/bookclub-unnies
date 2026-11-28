@@ -61,6 +61,7 @@ function doPost(e) {
 
     switch (action) {
       case 'addVideo':    result = addVideo(p); break;
+      case 'updateVideo': result = updateVideo(p); break;
       case 'addComment':  result = addComment(p); break;
       case 'toggleLike':  result = toggleLike(p); break;
       case 'updateBook':  result = updateBook(p); break;
@@ -237,6 +238,20 @@ function addVideo(p) {
     questions: p.questions || [],
     createdAt: p.createdAt || new Date().toISOString()
   });
+  return { ok: true };
+}
+
+/* 영상 링크 고치기 — id 로 행을 찾아 url·videoId·title·presenter 만 바꾼다.
+   (week·createdAt 은 건드리지 않아 오래된 영상을 고쳐도 '이번 주' 자리가 흔들리지 않는다) */
+function updateVideo(p) {
+  if (!p.id) return { ok: false, error: '어느 영상인지 알 수 없어요.' };
+  var rowIndex = findRow('videos', 'id', p.id);
+  if (rowIndex < 0) return { ok: false, error: '영상을 찾지 못했어요.' };
+  var fields = {};
+  ['url', 'videoId', 'title', 'presenter'].forEach(function (k) {
+    if (typeof p[k] !== 'undefined' && p[k] !== null) fields[k] = p[k];
+  });
+  updateRowValues('videos', rowIndex, fields);
   return { ok: true };
 }
 

@@ -396,6 +396,26 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   margin-bottom: 12px;
 }
 
+/* 올린 사람·주차 옆의 「✏️ 링크 수정」 — 담백한 보조 버튼 */
+.video-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.video-head .video-meta { margin-bottom: 0; }
+
+.video-edit {
+  flex: none;
+  min-height: 52px;
+  padding: 6px 14px;
+  font-size: 0.95rem;
+  border-radius: 12px;
+  margin-left: auto;
+}
+
 .thumb-wrap {
   position: relative;
   border-radius: 14px;
@@ -1328,6 +1348,9 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
 .archive-item[open] > summary::after { content: "▴"; }
 
 .archive-body { padding: 0 14px 14px; border-top: 1px solid var(--line); }
+
+.archive-actions { display: grid; gap: 8px; margin-top: 12px; }
+.archive-actions .archive-edit { min-height: 56px; }
 
 .oneliner-list { display: grid; gap: 8px; }
 

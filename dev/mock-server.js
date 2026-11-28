@@ -32,9 +32,9 @@ const db = {
     {
       id: 'v_sample_01',
       week: '2026-11-28',
-      title: '인생의 중요한 갈림길에서 후회 없는 선택을 내리는 심리학적 방법 | 이동귀 교수 | 세바시 인생질문 346회',
-      url: 'https://www.youtube.com/watch?v=qaSbN4QWcZY',
-      videoId: 'qaSbN4QWcZY',
+      title: '영어를 들으면 웃기만 했던 공무원이 글로벌 캠퍼스의 대표가 된 비결 | 변주영 인천글로벌캠퍼스운영재단 대표이사 | 연결 끈기 가능성 | 세바시 2165회',
+      url: 'https://youtu.be/eQj7ClzdQA0?si=PvCOu0r-wfTUBfEA',
+      videoId: 'eQj7ClzdQA0',
       presenter: 'Star',
       questions: ['이 영상에서 가장 마음에 남은 한 문장은 무엇인가요?', '내 인생의 갈림길에서, 그때의 선택을 지금은 어떻게 이해하시나요?'],
       createdAt: '2026-11-28T05:45:00+09:00'
@@ -43,8 +43,8 @@ const db = {
       id: 'v_sample_00',
       week: '2026-11-21',
       title: '돈의 심리학 — 부는 어떻게 만들어지는가 | 세바시 인생질문',
-      url: 'https://www.youtube.com/watch?v=qaSbN4QWcZY',
-      videoId: 'qaSbN4QWcZY',
+      url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      videoId: 'M7lc1UVf-VE',
       presenter: '순희',
       questions: ['돈을 대하는 나만의 규칙이 있다면?'],
       createdAt: '2026-11-21T05:45:00+09:00'
@@ -120,6 +120,14 @@ const server = http.createServer((req, res) => {
         case 'addVideo':
           if (!db.videos.some(v => v.id === p.id)) db.videos.push(p);
           return json(res, { ok: true });
+        case 'updateVideo': {
+          const v = db.videos.find(x => x.id === p.id);
+          if (!v) return json(res, { ok: false, error: '영상 없음' });
+          ['url', 'videoId', 'title', 'presenter'].forEach(k => {
+            if (typeof p[k] !== 'undefined' && p[k] !== null) v[k] = p[k];
+          });
+          return json(res, { ok: true });
+        }
         case 'addComment':
           if (!db.comments.some(c => c.id === p.id)) db.comments.push(Object.assign({ likes: [] }, p));
           return json(res, { ok: true });

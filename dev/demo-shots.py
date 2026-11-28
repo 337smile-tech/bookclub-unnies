@@ -43,6 +43,13 @@ with sync_playwright() as pw:
     p.wait_for_timeout(600)
     shot(p, '02-이번주모임')
 
+    # 이번 주 영상 링크 수정 창 (기존 링크·올린 사람이 채워진 모습)
+    p.click('#videoCard [data-edit-video]')
+    p.wait_for_timeout(700)
+    shot(p, '02b-이번주영상수정')
+    p.click('[data-close="videoModal"]')
+    p.wait_for_timeout(300)
+
     p.click('#fontToggle')
     p.wait_for_timeout(400)
     shot(p, '03-큰글씨')
@@ -51,10 +58,10 @@ with sync_playwright() as pw:
 
     # 영상 올리기 창 (당번이 쓰는 화면) — 링크와 올린 사람 두 칸
     p.route('**noembed.com/**', lambda route: route.fulfill(
-        status=200, content_type='application/json', body='{"title": "인생의 중요한 갈림길에서 후회 없는 선택을 내리는 심리학적 방법 | 이동귀 교수 | 세바시 인생질문 346회"}'))
+        status=200, content_type='application/json', body='{"title": "영어를 들으면 웃기만 했던 공무원이 글로벌 캠퍼스의 대표가 된 비결 | 변주영 인천글로벌캠퍼스운영재단 대표이사 | 연결 끈기 가능성 | 세바시 2165회"}'))
     p.click('#openVideoForm')
     p.wait_for_timeout(400)
-    p.fill('#vUrl', 'https://youtu.be/qaSbN4QWcZY')
+    p.fill('#vUrl', 'https://youtu.be/eQj7ClzdQA0')
     p.wait_for_timeout(1200)
     shot(p, '05-영상올리기')
     p.click('[data-close="videoModal"]')
