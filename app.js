@@ -12,10 +12,16 @@
     api: 'unnies_api_v1',
     code: 'unnies_code_v1',
     font: 'unnies_font_v1',
-    pending: 'unnies_pending_v1'
+    pending: 'unnies_pending_v1',
+    seed: 'unnies_seed_v1'
   };
 
   const DAY = 24 * 60 * 60 * 1000;
+
+  /* 기본 도서 목록(시드)이 바뀔 때마다 이 숫자를 올립니다.
+     이미 데모 모드로 쓰던 기기도 새 순서·기간·제목을 한 번 받아 갑니다.
+     (읽은 진도 progress·한 문장 oneLiner·내가 추가한 책은 그대로 둡니다) */
+  const SEED_VERSION = 2;
 
   /* ---------- 초기 데이터 (2027년 확정 26권 + 지금 읽는 책) ---------- */
   const SEED_BOOKS = [
@@ -103,6 +109,7 @@
   };
 
   /* ---------- 상태 ---------- */
+  let seedMigrated = false;
   let state = loadState();
   let me = lsGet(LS.me) || '';
   let reorderMode = false; // ↕️ 순서 바꾸기 모드
@@ -119,6 +126,15 @@
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function readJSON(k, fallback) {
     try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? fallback : v; } catch (e) { return fallback; }
+  }
+
+  /* 받침에 맞춰 '이/가' 고르기 */
+  function josa(word, withFinal, withoutFinal) {
+    const s = String(word == null ? '' : word).trim();
+    if (!s) return withFinal;
+    const code = s.charCodeAt(s.length - 1);
+    if (code < 0xAC00 || code > 0xD7A3) return withFinal;
+    return ((code - 0xAC00) % 28) ? withFinal : withoutFinal;
   }
 
   function esc(s) {
@@ -230,15 +246,44 @@
       '" loading="lazy" onerror="this.onerror=null;this.src=\'' + COVER_PLACEHOLDER + '\';" />';
   }
 
+  /* 기본 27권의 순서·읽는 기간·제목을 지금 시드 값으로 맞춘다.
+     사용자가 직접 고친 책(custom)은 건드리지 않는다. force 면 그것도 되돌린다. */
+  function applySeedBooks(list, opts) {
+    const force = !!(opts && opts.force);
+    const seedById = {};
+    SEED_BOOKS.forEach(b => { seedById[b.id] = b; });
+    const touched = [];
+    (list || []).forEach(b => {
+      if (!b) return;
+      const s = seedById[b.id];
+      if (!s) return;
+      if (!force && b.custom) return;
+      let changed = false;
+      ['order', 'startDate', 'endDate', 'title'].forEach(k => {
+        if (b[k] !== s[k]) { b[k] = s[k]; changed = true; }
+      });
+      if (changed) { b.updatedAt = new Date().toISOString(); touched.push(b); }
+    });
+    return touched;
+  }
+
   function loadState() {
     const saved = readJSON(LS.state, null);
     if (!saved || !Array.isArray(saved.books) || !saved.books.length) {
       const fresh = JSON.parse(JSON.stringify(SEED_STATE));
       fresh.books = withBookMedia(fresh.books);
+      lsSet(LS.seed, String(SEED_VERSION));
       return fresh;
     }
+    const books = fixBookTitles(withBookMedia(saved.books || []));
+    // 예전 시드로 저장된 기기라면 새 도서 목록으로 한 번 갱신한다
+    if (Number(lsGet(LS.seed) || 0) !== SEED_VERSION) {
+      applySeedBooks(books);
+      lsSet(LS.seed, String(SEED_VERSION));
+      seedMigrated = true;
+    }
     return {
-      books: fixBookTitles(withBookMedia(saved.books || [])),
+      books: books,
       videos: saved.videos || [],
       comments: saved.comments || [],
       progress: saved.progress || []
@@ -405,6 +450,265 @@
     return state.progress.filter(p => p.bookId === bookId && p.status === '다 읽었어요').length;
   }
 
+  /* ---------- 📚 내가 다 읽은 책장 ---------- */
+  let pendingShelfId = null;   // 지금 날아와서 착지하기를 기다리는 책 (표지를 잠깐 감춤)
+  let shelfPopId = null;       // 방금 꽂힌 책 (통통 튀는 pop + 반짝임)
+  let shelfFlyEl = null;       // 날아가는 중인 표지 클론
+
+  /* 내가 '다 읽었어요'로 표시한 책 — 꽂은 순서대로 */
+  function myDoneBooks() {
+    const byId = {};
+    state.books.forEach(b => { byId[b.id] = b; });
+    const seen = {};
+    const out = [];
+    state.progress
+      .filter(p => p && p.status === '다 읽었어요' && me && p.name === me)
+      .forEach(p => {
+        const b = byId[p.bookId];
+        if (!b || seen[b.id]) return;
+        seen[b.id] = true;
+        out.push({ book: b, at: timeOf(p.updatedAt) || 0 });
+      });
+    // 진도 기록이 없어도 책 자체가 '다 읽었어요'인 경우 (예전 기록·시트)
+    if (!me) return out.map(x => x.book);
+    sortedBooks().forEach(b => {
+      if (seen[b.id]) return;
+      if (b.status !== '다 읽었어요') return;
+      if (state.progress.some(p => p && p.bookId === b.id && p.name === me)) return;
+      out.push({ book: b, at: 0 });
+    });
+    out.sort((a, b) => (a.at - b.at) || String(a.book.title).localeCompare(String(b.book.title), 'ko'));
+    return out.map(x => x.book);
+  }
+
+  function renderShelf() {
+    const host = $('#shelfBooks');
+    if (!host) return;
+    const list = myDoneBooks();
+    const badge = $('#shelfCount');
+    if (badge) badge.textContent = list.length + '권';
+    const note = $('#shelfNote');
+    if (note) note.hidden = !list.length;
+
+    if (!list.length) {
+      host.innerHTML = '<p class="shelf-empty">아직 비어 있어요.<br />‘다 읽었어요’를 누르면 책이 여기에 쏙 꽂혀요!</p>';
+      return;
+    }
+
+    host.innerHTML = list.map(b => {
+      const cls = 'shelf-book' +
+        (pendingShelfId === b.id ? ' is-pending' : '') +
+        (shelfPopId === b.id ? ' is-pop' : '');
+      return '<button class="' + cls + '" type="button" data-shelf-book="' + esc(b.id) + '"' +
+        ' title="' + esc(b.title) + '"' +
+        ' aria-label="' + esc('「' + b.title + '」 그 책으로 이동') + '">' +
+        coverHTML(b, (b.title || '책') + ' 표지') +
+        '</button>';
+    }).join('');
+
+    // 레일 끝(새로 꽂힌 책)까지 밀어 둔다
+    const rail = $('#shelfRail');
+    if (rail && !pendingShelfId) { try { rail.scrollLeft = rail.scrollWidth; } catch (e) {} }
+
+    $$('[data-shelf-book]', host).forEach(btn => {
+      btn.addEventListener('click', () => focusBook(btn.dataset.shelfBook));
+    });
+  }
+
+  /* 책장의 표지를 누르면 그 책 카드로 이동해 펼쳐 준다 */
+  function focusBook(bookId) {
+    const book = state.books.find(b => b.id === bookId);
+    if (!book) return;
+    let target = null;
+    try {
+      target = document.querySelector('#bookList .book-item[data-book="' + String(bookId).replace(/"/g, '') + '"]');
+    } catch (e) { target = null; }
+
+    if (target) {
+      const body = $('.book-body', target);
+      const head = $('.book-head', target);
+      if (body && body.hidden) {
+        body.hidden = false;
+        if (head) head.setAttribute('aria-expanded', 'true');
+      }
+    } else {
+      target = $('#currentBook');
+    }
+    if (!target) return;
+
+    try { target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' }); }
+    catch (e) { try { target.scrollIntoView(); } catch (e2) {} }
+
+    target.classList.remove('is-flash');
+    // 같은 카드를 다시 누를 때도 반짝이도록 한 프레임 쉬었다가 붙인다
+    requestAnimationFrame(() => {
+      target.classList.add('is-flash');
+      setTimeout(() => target.classList.remove('is-flash'), 1500);
+    });
+  }
+
+  function prefersReducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    catch (e) { return false; }
+  }
+
+  function rectOf(el) {
+    if (!el || !el.getBoundingClientRect) return null;
+    try {
+      const r = el.getBoundingClientRect();
+      if (!r || !r.width || !r.height) return null;
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    } catch (e) { return null; }
+  }
+
+  /* 누른 버튼이 속한 카드의 표지 그림 */
+  function coverNear(el) {
+    if (!el) return null;
+    let scope = null;
+    try {
+      scope = el.closest('#currentBook') || el.closest('.book-item') || el.closest('#bookList');
+    } catch (e) { scope = null; }
+    const root = scope || document;
+    return root.querySelector('img.book-cover-img');
+  }
+
+  /* 페이지를 정해진 시간(dur)에 맞춰 부드럽게 스크롤 (모션과 같은 리듬) */
+  let pageScrollRaf = 0;
+  function scrollPageTo(y, dur) {
+    if (!window.requestAnimationFrame) { try { window.scrollTo(0, y); } catch (e) {} return; }
+    if (pageScrollRaf) cancelAnimationFrame(pageScrollRaf);
+    const startY = window.scrollY;
+    const dist = y - startY;
+    if (Math.abs(dist) < 2) { pageScrollRaf = 0; return; }
+    const t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    const tick = now => {
+      const p = Math.min(1, (now - t0) / (dur || 650));
+      const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      window.scrollTo(0, startY + dist * e);
+      if (p < 1) pageScrollRaf = requestAnimationFrame(tick);
+      else pageScrollRaf = 0;
+    };
+    pageScrollRaf = requestAnimationFrame(tick);
+  }
+
+  /* 책장이 화면 밖이면 같이 스크롤할 목표 위치 (이미 보이면 null) — 꼭 필요한 만큼만 움직인다 */
+  function shelfScrollTarget() {
+    const sec = $('#shelfSection');
+    if (!sec || !sec.getBoundingClientRect) return null;
+    const r = sec.getBoundingClientRect();
+    const vh = window.innerHeight || 800;
+    const bar = $('.topbar'), tabs = $('.tabbar');
+    const TOP = (bar ? Math.round(bar.getBoundingClientRect().height) : 56) + 10;
+    const BOTTOM = vh - ((tabs ? Math.round(tabs.getBoundingClientRect().height) : 80) + 10);
+    let delta = 0;
+    if (r.bottom > BOTTOM) delta = r.bottom - BOTTOM;
+    if (r.top - delta < TOP) delta = r.top - TOP;   // 책장이 너무 커서 다 못 들어오면 위를 맞춘다
+    if (Math.abs(delta) < 2) return null;
+    return Math.max(0, window.scrollY + delta);
+  }
+
+  /* 표지 클론이 포물선을 그리며 책장으로 날아가 꽂힌다 (약 650ms)
+     화면이 같이 스크되도 목적지(책장 끝)를 따라가서 꼭 그 자리에 선다. */
+  function flyCoverToShelf(book, from, to, onLand) {
+    if (shelfFlyEl) { try { shelfFlyEl.remove(); } catch (e) {} shelfFlyEl = null; }
+
+    const DUR = 650;
+    const img = document.createElement('img');
+    img.className = 'shelf-fly';
+    img.src = coverOf(book);
+    img.alt = '';
+    img.setAttribute('aria-hidden', 'true');
+    img.style.left = from.left + 'px';
+    img.style.top = from.top + 'px';
+    img.style.width = from.width + 'px';
+    img.style.height = from.height + 'px';
+    document.body.appendChild(img);
+    shelfFlyEl = img;
+
+    // 표지의 "아래 가운데"를 기준으로 날아가 선반에 선다
+    const sx = from.left + from.width / 2;
+    const sy = from.top + from.height;
+    const tx = to.cx;
+    const dy0 = (to.docBottom - window.scrollY) - sy;
+    const arc = Math.min(220, Math.max(80, Math.abs(tx - sx) * 0.22 + Math.abs(dy0) * 0.28 + 70));
+    const scaleEnd = Math.max(0.22, Math.min(1.1, to.width / Math.max(1, from.width)));
+    const start = (window.performance && performance.now) ? performance.now() : Date.now();
+    let ended = false;
+
+    function ease(p) {
+      return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    }
+
+    function finish() {
+      if (ended) return;
+      ended = true;
+      try { img.remove(); } catch (e) {}
+      if (shelfFlyEl === img) shelfFlyEl = null;
+      if (typeof onLand === 'function') onLand();
+    }
+
+    function frame(now) {
+      if (ended) return;
+      const p = Math.min(1, (now - start) / DUR);
+      const e = ease(p);
+      // 목적지는 스크롤에 따라 움직인다
+      const ey = (to.docBottom - window.scrollY) - sy;
+      const x = (tx - sx) * e;
+      const y = ey * e - arc * Math.sin(Math.PI * e);
+      const s = 1 + (scaleEnd - 1) * e;
+      const rot = -10 * Math.sin(Math.PI * e);
+      img.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0) rotate(' + rot.toFixed(2) + 'deg) scale(' + s.toFixed(3) + ')';
+      if (p < 0.94) {
+        img.style.opacity = '1';
+      } else {
+        img.style.opacity = String(Math.max(0, (1 - p) / 0.06 * 0.4));
+      }
+      if (p < 1) requestAnimationFrame(frame);
+      else finish();
+    }
+    requestAnimationFrame(frame);
+
+    // 어떤 이유로 프레임이 멈춰도 책장에는 반드시 꽂히게
+    setTimeout(finish, DUR + 700);
+  }
+
+  /* 완독했을 때: 날아가 꽂히고 → 새 표지 pop → 토스트 */
+  function flyToShelf(book, from) {
+    const land = () => {
+      pendingShelfId = null;
+      shelfPopId = book.id;
+      renderShelf();
+      toast('📚 「' + book.title + '」' + josa(book.title, '이', '가') + ' 책장에 쏙 들어갔어요!');
+      setTimeout(() => {
+        if (shelfPopId === book.id) { shelfPopId = null; renderShelf(); }
+      }, 1000);
+    };
+
+    let target = null;
+    try {
+      target = document.querySelector('#shelfBooks [data-shelf-book="' + String(book.id).replace(/"/g, '') + '"]');
+    } catch (e) { target = null; }
+
+    if (!from || !target || prefersReducedMotion()) { land(); return; }
+
+    // 가로 레일은 먼저 끝까지 밀어 새 책 자리를 보이게 (즉시)
+    const rail = $('#shelfRail');
+    if (rail) { try { rail.scrollLeft = rail.scrollWidth; } catch (e) {} }
+
+    const r = rectOf(target);
+    if (!r) { land(); return; }
+
+    // 책장이 화면 밖이면 모션과 같은 시간으로 같이 스크롤
+    const scrollY = shelfScrollTarget();
+    if (scrollY != null) scrollPageTo(scrollY, 650);
+
+    flyCoverToShelf(book, from, {
+      cx: r.left + r.width / 2,
+      docBottom: r.top + r.height + window.scrollY,
+      width: r.width
+    }, land);
+  }
+
   /* ---------- 유튜브 ---------- */
   function extractVideoId(url) {
     if (!url) return '';
@@ -569,6 +873,7 @@
   function renderBooks() {
     showBookViews(!reorderMode);
     if (reorderMode) { renderReorderList(); return; }
+    renderShelf();
 
     const { book, mode } = pickCurrentBook();
     const host = $('#currentBook');
@@ -668,6 +973,7 @@
   function showBookViews(normal) {
     const show = (sel, on) => { const el = $(sel); if (el) el.hidden = !on; };
     show('#currentBook', normal);
+    show('#shelfSection', normal);
     show('#bookList', normal);
     show('#listNote', normal);
     show('#reorderList', !normal);
@@ -776,6 +1082,8 @@
 
     a.order = bOrder; a.updatedAt = now;
     b.order = aOrder; b.updatedAt = now;
+    // 직접 손본 책은 [도서 목록 기본값] 갱신 때 건드리지 않는다
+    a.custom = true; b.custom = true;
     // 읽는 기간은 두 책 모두 날짜가 있을 때만 맞바꾼다 (한쪽이라도 날짜가 없으면 순서만 바꿔 기간이 망가지지 않게)
     const bothDated = !!(aStart && aEnd && bStart && bEnd);
     if (bothDated) {
@@ -809,7 +1117,7 @@
 
   function bindBookActions(scope) {
     $$('[data-progress]', scope).forEach(btn => {
-      btn.addEventListener('click', () => setProgress(btn.dataset.progress, btn.dataset.status));
+      btn.addEventListener('click', () => setProgress(btn.dataset.progress, btn.dataset.status, btn));
     });
     $$('[data-line]', scope).forEach(btn => {
       btn.addEventListener('click', () => openLineModal(btn.dataset.line));
@@ -857,10 +1165,15 @@
   }
 
   /* ---------- 동작: 읽기 진도 ---------- */
-  function setProgress(bookId, status) {
+  function setProgress(bookId, status, fromEl) {
     if (!me) { toast('먼저 이름을 적어 주세요.'); return; }
     const book = state.books.find(b => b.id === bookId);
     if (!book) return;
+
+    const prevStatus = progressOf(bookId, me);
+    const becomingDone = status === '다 읽었어요' && prevStatus !== '다 읽었어요';
+    // 카드가 다시 그려지기 전에 표지 위치를 재 둔다 (책장으로 날아갈 출발점)
+    const flyFrom = becomingDone ? rectOf(coverNear(fromEl)) : null;
 
     let row = state.progress.find(p => p.bookId === bookId && p.name === me);
     if (!row) { row = { bookId: bookId, name: me, status: status, updatedAt: new Date().toISOString() }; state.progress.push(row); }
@@ -868,11 +1181,19 @@
 
     book.status = status;
     book.updatedAt = new Date().toISOString();
+
+    if (becomingDone) { pendingShelfId = bookId; shelfPopId = null; }
     saveState();
     renderBooks();
-    toast(status === '다 읽었어요' ? '🎉 다 읽으셨네요! 수고하셨어요.' : '「' + book.title + '」 읽고 있어요로 표시했어요');
+
     push('setProgress', { bookId: bookId, name: me, status: status });
     push('updateBook', { id: bookId, fields: { status: status } });
+
+    if (becomingDone) {
+      flyToShelf(book, flyFrom);
+    } else {
+      toast(status === '다 읽었어요' ? '🎉 다 읽으셨네요! 수고하셨어요.' : '「' + book.title + '」 읽고 있어요로 표시했어요');
+    }
   }
 
   /* ---------- 동작: 영상 올리기 (유튜브 링크 → 제목 자동) ---------- */
@@ -1055,7 +1376,7 @@
     if (editingBookId) {
       const b = state.books.find(x => x.id === editingBookId);
       if (!b) return;
-      Object.assign(b, fields, { updatedAt: new Date().toISOString() });
+      Object.assign(b, fields, { updatedAt: new Date().toISOString(), custom: true });
       saveState();
       closeModal('bookModal');
       renderBooks();
@@ -1159,11 +1480,28 @@
     } catch (e) {}
     state = JSON.parse(JSON.stringify(SEED_STATE));
     pending = [];
+    lsSet(LS.seed, String(SEED_VERSION));
     saveState();
     savePending();
     closeModal('settingsModal');
     renderAll();
     toast('이 폰의 기록을 처음 상태로 되돌렸어요.');
+  }
+
+  /* 도서 목록만 처음 값(2027년 26권 교차 순서)으로 — 진도·한 문장은 보존 */
+  async function refreshSeedBooks() {
+    const ok = await askConfirm('도서 목록을 기본값(2027년 26권 순서)으로 되돌릴까요?\n읽은 진도와 한 문장, 내가 추가한 책은 그대로 남아요.', '네, 되돌릴게요');
+    if (!ok) return;
+    const touched = applySeedBooks(state.books, { force: true });
+    lsSet(LS.seed, String(SEED_VERSION));
+    saveState();
+    closeModal('settingsModal');
+    renderAll();
+    toast(touched.length ? '도서 목록을 기본값으로 새로고침했어요.' : '이미 기본 목록이에요.');
+    touched.forEach(b => push('updateBook', {
+      id: b.id,
+      fields: { order: b.order, startDate: b.startDate, endDate: b.endDate, title: b.title }
+    }));
   }
 
   /* ---------- 이름 문 ---------- */
@@ -1215,6 +1553,7 @@
     $('#settingsBtn').addEventListener('click', openSettings);
     $('#settingsSave').addEventListener('click', saveSettings);
     $('#resetLocal').addEventListener('click', resetLocal);
+    $('#refreshSeed').addEventListener('click', refreshSeedBooks);
 
     $('#gateGo').addEventListener('click', submitGate);
     $('#gateName').addEventListener('keydown', e => { if (e.key === 'Enter') submitGate(); });
@@ -1266,7 +1605,7 @@
     applyFont(lsGet(LS.font) === 'large');
 
     // 저장된 상태
-    if (!readJSON(LS.state, null)) saveState();
+    if (!readJSON(LS.state, null) || seedMigrated) saveState();
 
     bind();
     setupMic(document);
@@ -1296,6 +1635,8 @@
     get me() { return me; },
     get pickedTitle() { return pickedTitle; },
     get reorderMode() { return reorderMode; },
-    linkOf, coverOf, setProgress, switchTab, applyFont, moveBook, setReorderMode
+    get seedVersion() { return SEED_VERSION; },
+    linkOf, coverOf, setProgress, switchTab, applyFont, moveBook, setReorderMode,
+    renderShelf, myDoneBooks, focusBook, refreshSeedBooks
   };
 })();

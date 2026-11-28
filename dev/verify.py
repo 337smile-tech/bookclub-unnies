@@ -6,6 +6,7 @@
   · 영상 올리기 창은 '유튜브 링크 + 올린 사람' 두 칸, 제목은 oEmbed로 자동
   · 도서실 책마다 표지 + '교보문고에서 보기' 링크
   · ↕️ 순서 바꾸기 — ⬆️/⬇️로 이웃한 책과 순서·기간이 맞바뀌고 새로고침해도 유지
+  · 📚 내가 다 읽은 책장 — '다 읽었어요'를 누르면 표지가 원목 선반으로 날아가 꽂힌다
 """
 import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request
 
@@ -156,9 +157,80 @@ try:
         check('목록의 책마다 교보문고 링크 버튼이 있다', all_kb)
         shot(page, '04-도서실')
 
-        # 6) 읽고 있어요 / 다 읽었어요
+        # ───────── 📚 내가 다 읽은 책장 (0권) ─────────
+        check('도서실에 「📚 내가 다 읽은 책장」 섹션이 있다', page.locator('#shelfSection').is_visible())
+        shelf_title = page.inner_text('#shelfTitle')
+        check('책장 제목에 내가 읽은 권수가 보인다 (0권)', '0권' in shelf_title, shelf_title)
+        pos = page.evaluate("""() => {
+            const c = document.querySelector('#currentBook').getBoundingClientRect();
+            const s = document.querySelector('#shelfSection').getBoundingClientRect();
+            const l = document.querySelector('#booksListTitle').getBoundingClientRect();
+            return {cb: c.bottom, st: s.top, sb: s.bottom, lt: l.top};
+        }""")
+        check('책장은 「지금 읽는 책」 바로 아래, 「이어서 읽을 책」 위에 있다',
+              pos['cb'] <= pos['st'] + 2 and pos['sb'] <= pos['lt'] + 2, pos)
+        empty_txt = page.inner_text('#shelfBooks')
+        check('완독 0권이면 빈 선반에 안내가 나온다',
+              '아직 비어 있어요' in empty_txt and '쏙 꽂혀요' in empty_txt, empty_txt)
+        check('빈 책장에는 꽂힌 표지가 없다', page.locator('#shelfBooks .shelf-book').count() == 0)
+        check('빈 책장 안내는 읽기 좋은 크기다 (15px 이상)',
+              page.evaluate("parseFloat(getComputedStyle(document.querySelector('.shelf-empty')).fontSize)") >= 15)
+        check('선반 판(원목 나무결)이 그려진다',
+              page.evaluate("""(() => {
+                  const b = document.querySelector('.shelf-board');
+                  const s = document.querySelector('.shelf');
+                  return !!b && getComputedStyle(b).backgroundImage.indexOf('gradient') >= 0
+                      && getComputedStyle(s).backgroundImage.indexOf('gradient') >= 0;
+              })()"""))
+        check('책장 안내문은 책이 없을 때만 나온다', not page.locator('#shelfNote').is_visible())
+
+        # 6) 읽고 있어요 / 다 읽었어요 → 표지가 책장으로 날아가 꽂힌다
         page.click('#currentBook [data-status="다 읽었어요"]')
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(120)
+        n_fly = page.locator('.shelf-fly').count()
+        check('「다 읽었어요」를 누르면 표지 클론이 떠서 날아간다', n_fly == 1, f'클론 {n_fly}개')
+        if n_fly:
+            fly_st = page.evaluate("""(() => {
+                const el = document.querySelector('.shelf-fly');
+                const cs = getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                return {pos: cs.position, z: cs.zIndex, w: r.width, h: r.height};
+            })()""")
+            check('날아가는 표지는 position: fixed · z-index: 9999',
+                  fly_st['pos'] == 'fixed' and fly_st['z'] == '9999', fly_st)
+            check('날아가는 표지는 책 표지 크기에서 출발한다 (폭 92px)',
+                  abs(fly_st['w'] - 92) < 4 and abs(fly_st['h'] - 128) < 4, fly_st)
+            page.screenshot(path=os.path.join(OUT, '11-책장-날아가는중.png'))
+        # 착지할 때까지 기다리며 pop 모션을 잡는다 (순간이라 몇 번 확인)
+        pop = ''
+        for _ in range(24):
+            pop = page.evaluate("""(() => {
+                const el = document.querySelector('#shelfBooks .shelf-book:not(.is-pending)');
+                return el ? getComputedStyle(el).animationName : '';
+            })()""")
+            if 'shelfPop' in pop:
+                break
+            page.wait_for_timeout(70)
+        check('책장에 꽂힌 표지가 통통 튀는 pop 모션을 한다', 'shelfPop' in pop, pop)
+        try:
+            page.wait_for_selector('#shelfBooks .shelf-book:not(.is-pending)', timeout=4000)
+        except Exception:
+            pass
+        page.wait_for_timeout(200)
+        n_shelf = page.locator('#shelfBooks .shelf-book').count()
+        check('날아간 책이 책장에 꽂힌다 (1권)', n_shelf == 1, f'{n_shelf}권')
+        check('책장 권수 표시가 1권으로 바뀐다', '1권' in page.inner_text('#shelfTitle'), page.inner_text('#shelfTitle'))
+        shelf_src = page.get_attribute('#shelfBooks .shelf-book img', 'src')
+        check('책장에 꽂힌 표지는 그 책 표지다', shelf_src == B00_COVER, shelf_src)
+        check('착지 뒤 토스트로 알려 준다',
+              '📚' in page.inner_text('#toast') and '책장에 쏙 들어갔어요' in page.inner_text('#toast'),
+              page.inner_text('#toast'))
+        check('날아간 표지 클론은 착지 뒤 사라진다', page.locator('.shelf-fly').count() == 0)
+        check('책이 꽂히면 안내문이 나온다', page.locator('#shelfNote').is_visible())
+        check('책장 표지를 누를 수 있는 버튼으로 만든다',
+              page.evaluate("document.querySelector('#shelfBooks .shelf-book').tagName") == 'BUTTON')
+        page.locator('#shelfSection').screenshot(path=os.path.join(OUT, '11-책장.png'))
+
         st = page.evaluate("window.__unnies.state.progress.find(p => p.bookId==='b00' && p.name==='순희')?.status")
         check('「다 읽었어요」가 내 진도로 저장된다', st == '다 읽었어요', st)
 
@@ -317,6 +389,7 @@ try:
         check('「↕️ 순서 바꾸기」를 켜면 순서 목록이 나온다', page.locator('#reorderList').is_visible())
         check('순서를 바꾸는 동안 「지금 읽는 책」 카드는 감춘다', not page.locator('#currentBook').is_visible())
         check('순서 바꾸는 동안 「+ 새 책 추가」는 감춘다', not page.locator('#openBookForm').is_visible())
+        check('순서 바꾸는 동안 책장은 깔끔히 감춘다', not page.locator('#shelfSection').is_visible())
         t_txt = page.inner_text('#reorderToggle')
         check('상단 버튼이 「✅ 순서 저장(완료)」로 바뀐다', '순서 저장' in t_txt, t_txt)
 
@@ -486,6 +559,161 @@ try:
               keep3['o'] == ['2026-11-21', '2026-12-04'] and keep3['n'] == ['', ''], keep3)
         check('순번·날짜가 없는 책을 옮겨도 자바스크립트 예외가 없다', len(err3) == 0, err3[:2])
         ctx3.close()
+
+        # 19) 모션 줄이기(prefers-reduced-motion) — 날지 않고 바로 꽂힌다
+        ctx4 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
+                                   locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block',
+                                   reduced_motion='reduce')
+        p4 = ctx4.new_page()
+        err4 = []
+        p4.on('pageerror', lambda e: err4.append(str(e)))
+        p4.goto(BASE + '/index.html', wait_until='load')
+        p4.wait_for_timeout(600)
+        if p4.locator('#nameGate').is_visible():
+            p4.fill('#gateName', '순희'); p4.click('#gateGo'); p4.wait_for_timeout(400)
+        p4.click('.tab-btn[data-tab="books"]')
+        p4.wait_for_timeout(400)
+        p4.click('#currentBook [data-status="다 읽었어요"]')
+        p4.wait_for_timeout(120)
+        check('모션 줄이기를 켜 두면 표지가 날아가지 않는다', p4.locator('.shelf-fly').count() == 0,
+              p4.locator('.shelf-fly').count())
+        check('모션 줄이기를 켜 두면 바로 책장에 꽂힌다',
+              p4.locator('#shelfBooks .shelf-book').count() == 1 and '1권' in p4.inner_text('#shelfTitle'),
+              p4.inner_text('#shelfTitle'))
+        check('모션 줄이기에서도 자바스크립트 예외가 없다', len(err4) == 0, err4[:2])
+        ctx4.close()
+
+        # 20) 목록의 책 완독 · 표지 좌표가 없어도 · 책장 표지를 누르면 그 책으로
+        ctx5 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
+                                   locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
+        p5 = ctx5.new_page()
+        err5 = []
+        p5.on('pageerror', lambda e: err5.append(str(e)))
+        p5.goto(BASE + '/index.html', wait_until='load')
+        p5.wait_for_timeout(600)
+        if p5.locator('#nameGate').is_visible():
+            p5.fill('#gateName', '순희'); p5.click('#gateGo'); p5.wait_for_timeout(400)
+        p5.click('.tab-btn[data-tab="books"]')
+        p5.wait_for_timeout(400)
+        p5.locator('#bookList .book-head').first.click()
+        p5.wait_for_timeout(300)
+        p5.locator('#bookList .book-item').first.locator('[data-status="다 읽었어요"]').click()
+        p5.wait_for_timeout(1200)
+        check('목록에서 완독해도 책장에 꽂힌다',
+              '1권' in p5.inner_text('#shelfTitle') and p5.locator('#shelfBooks .shelf-book').count() == 1,
+              p5.inner_text('#shelfTitle'))
+        p5.evaluate("window.__unnies.setProgress('b02', '다 읽었어요')")
+        p5.wait_for_timeout(600)
+        check('표지 위치를 못 구해도 책장에 안전하게 꽂힌다',
+              '2권' in p5.inner_text('#shelfTitle') and p5.locator('.shelf-fly').count() == 0,
+              p5.inner_text('#shelfTitle'))
+
+        p5.evaluate("window.scrollTo(0, 0)")
+        p5.wait_for_timeout(400)
+        p5.click('#shelfBooks [data-shelf-book="b01"]')
+        p5.wait_for_timeout(900)
+        focus = p5.evaluate("""(() => {
+            const it = document.querySelector('#bookList .book-item[data-book="b01"]');
+            if (!it) return null;
+            const body = it.querySelector('.book-body');
+            const r = it.getBoundingClientRect();
+            return {open: !body.hidden, top: Math.round(r.top), bottom: Math.round(r.bottom),
+                    vh: window.innerHeight, flash: it.className.indexOf('is-flash') >= 0};
+        })()""")
+        check('책장의 표지를 누르면 그 책이 펼쳐진다', bool(focus and focus['open']), focus)
+        check('책장의 표지를 누르면 그 책 카드로 스크롤된다',
+              bool(focus and focus['top'] < focus['vh'] and focus['bottom'] > 0), focus)
+        check('찾은 책 카드가 반짝 표시된다', bool(focus and focus['flash']), focus)
+        check('책장 이동에서 자바스크립트 예외가 없다', len(err5) == 0, err5[:2])
+        ctx5.close()
+
+        # 21) 예전 데모 기기의 도서 목록을 새 시드(2027년 교차 배치)로 갱신
+        ctx6 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
+                                   locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
+        p6 = ctx6.new_page()
+        err6 = []
+        p6.on('pageerror', lambda e: err6.append(str(e)))
+        p6.goto(BASE + '/index.html', wait_until='load')
+        p6.wait_for_timeout(700)
+        if p6.locator('#nameGate').is_visible():
+            p6.fill('#gateName', '순희'); p6.click('#gateGo'); p6.wait_for_timeout(400)
+        p6.evaluate("""() => {
+            const st = JSON.parse(localStorage.getItem('unnies_state_v1'));
+            const a = st.books.find(b => b.id === 'b00');
+            const b = st.books.find(b => b.id === 'b01');
+            const oa = a.order, sa = a.startDate, ea = a.endDate;
+            a.order = b.order; a.startDate = b.startDate; a.endDate = b.endDate;
+            a.title = '불변의 법칙 (내 낙서)';
+            b.order = oa; b.startDate = sa; b.endDate = ea;
+            a.oneLiner = '내가 남긴 한 문장'; a.oneLinerBy = '순희';
+            st.progress = st.progress.filter(x => x.name !== '순희');
+            st.progress.push({bookId: 'b01', name: '순희', status: '다 읽었어요', updatedAt: '2026-11-20T10:00:00+09:00'});
+            st.books.push({id: 'b_my', order: 99, title: '내가 추가한 책', author: '나', status: '시작 전', startDate: '', endDate: ''});
+            localStorage.setItem('unnies_state_v1', JSON.stringify(st));
+            localStorage.removeItem('unnies_seed_v1');
+        }""")
+        p6.reload(wait_until='load')
+        p6.wait_for_timeout(1200)
+        p6.click('.tab-btn[data-tab="books"]')
+        p6.wait_for_timeout(500)
+        seed = p6.evaluate("""(() => {
+            const st = window.__unnies.state;
+            const pick = id => { const b = st.books.find(x => x.id === id); return b ? {title: b.title, order: b.order, start: b.startDate, end: b.endDate} : null; };
+            const prog = st.progress.find(p => p.bookId === 'b01' && p.name === '순희');
+            return {b00: pick('b00'), b01: pick('b01'),
+                    my: !!st.books.find(x => x.id === 'b_my'),
+                    oneLiner: st.books.find(x => x.id === 'b00').oneLiner,
+                    prog: prog ? prog.status : null,
+                    version: localStorage.getItem('unnies_seed_v1')};
+        })()""")
+        check('예전 기기의 기본 책 순서가 새 시드로 갱신된다',
+              seed['b00']['order'] == 0 and seed['b01']['order'] == 1, seed['b00'])
+        check('예전 기기의 기본 책 제목·읽는 기간도 새 시드로 갱신된다',
+              seed['b00']['title'] == '불변의 법칙' and seed['b00']['start'] == '2026-11-21'
+              and seed['b00']['end'] == '2026-12-04', seed['b00'])
+        check('시드 갱신 뒤에도 내가 추가한 책은 그대로다', seed['my'])
+        check('시드 갱신 뒤에도 한 문장은 그대로다', seed['oneLiner'] == '내가 남긴 한 문장', seed['oneLiner'])
+        check('시드 갱신 뒤에도 읽은 진도는 그대로다', seed['prog'] == '다 읽었어요', seed['prog'])
+        check('시드 버전이 기기에 기록된다', str(seed['version']) == '2', seed['version'])
+        check('시드 갱신 기기에서도 책장에 완독한 책이 보인다',
+              '1권' in p6.inner_text('#shelfTitle'), p6.inner_text('#shelfTitle'))
+
+        p6.evaluate("""() => {
+            const st = JSON.parse(localStorage.getItem('unnies_state_v1'));
+            const b = st.books.find(x => x.id === 'b02');
+            b.title = '내가 고쳐 부른 제목';
+            b.custom = true;
+            localStorage.setItem('unnies_state_v1', JSON.stringify(st));
+            localStorage.removeItem('unnies_seed_v1');
+        }""")
+        p6.reload(wait_until='load')
+        p6.wait_for_timeout(1200)
+        keep = p6.evaluate("""(() => {
+            const b = window.__unnies.state.books.find(x => x.id === 'b02');
+            return b ? b.title : null;
+        })()""")
+        check('내가 직접 고친 책 제목은 시드 갱신이 덮어쓰지 않는다', keep == '내가 고쳐 부른 제목', keep)
+
+        p6.click('#settingsBtn')
+        p6.wait_for_timeout(300)
+        check('⚙️ 연결 설정에 「도서 목록 기본값으로 새로고침」이 있다', p6.locator('#refreshSeed').is_visible())
+        p6.click('#refreshSeed')
+        p6.wait_for_timeout(400)
+        check('도서 목록 기본값 새로고침은 한 번 더 물어본다', p6.locator('#confirmModal').is_visible())
+        p6.click('#confirmYes')
+        p6.wait_for_timeout(700)
+        fixed = p6.evaluate("""(() => {
+            const st = window.__unnies.state;
+            const b = st.books.find(x => x.id === 'b02');
+            const a = st.books.find(x => x.id === 'b00');
+            const prog = st.progress.find(p => p.bookId === 'b01' && p.name === '순희');
+            return {title: b ? b.title : null, oneLiner: a.oneLiner, prog: prog ? prog.status : null};
+        })()""")
+        check('기본값 새로고침을 누르면 책 제목이 기본값으로 돌아간다', fixed['title'] == '머니 트렌드 2027', fixed['title'])
+        check('기본값 새로고침 뒤에도 한 문장·읽은 진도는 남는다',
+              fixed['oneLiner'] == '내가 남긴 한 문장' and fixed['prog'] == '다 읽었어요', fixed)
+        check('시드 갱신·새로고침에서 자바스크립트 예외가 없다', len(err6) == 0, err6[:2])
+        ctx6.close()
 
         browser.close()
 finally:
