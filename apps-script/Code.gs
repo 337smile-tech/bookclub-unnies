@@ -3,7 +3,7 @@
  * ------------------------------------------------------------
  * 준비
  *  1) 구글 시트 「삶에반한-언니야들-독서모임-DB」를 엽니다.
- *     (탭: videos / comments / books / progress)
+ *     (탭: videos / comments / books / progress / photos)
  *  2) 확장 프로그램 → Apps Script 를 열고 이 파일 내용을 모두 붙여넣습니다.
  *  3) SHEET_ID 는 아래에 이미 들어 있습니다. (다른 시트를 쓸 때만 바꾸세요)
  *  4) 배포 → 새 배포 → 유형: 웹 앱
@@ -23,8 +23,12 @@ var SCHEMA = {
   videos:   ['id', 'week', 'title', 'url', 'videoId', 'presenter', 'questions', 'createdAt'],
   comments: ['id', 'videoId', 'name', 'text', 'createdAt', 'likes'],
   books:    ['id', 'order', 'title', 'author', 'category', 'startDate', 'endDate', 'status', 'oneLiner', 'oneLinerBy', 'updatedAt', 'cover', 'link'],
-  progress: ['bookId', 'name', 'status', 'updatedAt']
+  progress: ['bookId', 'name', 'status', 'updatedAt'],
+  photos:   ['id', 'date', 'caption', 'photoUrl', 'uploader', 'createdAt']
 };
+
+/* 사진 한 칸에 들어갈 수 있는 글자 수 (구글 시트 셀 제한 50,000자보다 조금 적게) */
+var PHOTO_MAX_CHARS = 49000;
 
 var DATE_COLS = ['startDate', 'endDate'];
 
@@ -62,6 +66,8 @@ function doPost(e) {
       case 'updateBook':  result = updateBook(p); break;
       case 'addBook':     result = addBook(p); break;
       case 'setProgress': result = setProgress(p); break;
+      case 'addPhoto':    result = addPhoto(p); break;
+      case 'deletePhoto': result = deletePhoto(p); break;
       default: return json({ ok: false, error: '알 수 없는 요청: ' + action });
     }
     return json(result && result.ok === false ? result : { ok: true, data: result });
@@ -97,6 +103,7 @@ function readAll() {
     }),
     books: readSheet('books'),
     progress: readSheet('progress'),
+    photos: readSheet('photos'),
     updatedAt: new Date().toISOString()
   };
 }
@@ -328,9 +335,36 @@ function setProgress(p) {
   return { ok: true };
 }
 
+/* ───────────── 📸 우리 앨범 (인증샷) ───────────── */
+
+function addPhoto(p) {
+  if (!p.id || !p.photoUrl) return { ok: false, error: '사진 정보가 부족해요.' };
+  if (String(p.photoUrl).length > PHOTO_MAX_CHARS) {
+    return { ok: false, error: '사진이 너무 커요. 앱에서 다시 줄여 올려 주세요.' };
+  }
+  if (findRow('photos', 'id', p.id) > 0) return { ok: true };   // 같은 요청이 두 번 와도 하나만
+  appendRow('photos', {
+    id: p.id,
+    date: p.date || '',
+    caption: p.caption || '',
+    photoUrl: p.photoUrl,
+    uploader: p.uploader || '',
+    createdAt: p.createdAt || new Date().toISOString()
+  });
+  return { ok: true };
+}
+
+function deletePhoto(p) {
+  if (!p.id) return { ok: false, error: '어느 사진인지 알 수 없어요.' };
+  var rowIndex = findRow('photos', 'id', p.id);
+  if (rowIndex < 0) return { ok: true };   // 이미 지워졌으면 그대로 성공
+  sh('photos').deleteRow(rowIndex);
+  return { ok: true };
+}
+
 /* ───────────── 관리용(스크립트 편집기에서 직접 실행) ───────────── */
 
-/** 시트 탭 4개와 머리글을 만들고, 비어 있으면 2027년 26권을 채웁니다. */function setupSheet() {
+/** 시트 탭 5개와 머리글을 만들고, 비어 있으면 2027년 26권을 채웁니다. */function setupSheet() {
   Object.keys(SCHEMA).forEach(function (name) { sh(name); });
   var books = sh('books');
   if (books.getLastRow() < 2) {

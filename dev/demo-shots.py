@@ -82,6 +82,31 @@ with sync_playwright() as pw:
     p.wait_for_timeout(500)
     shot(p, '08-지난이야기')
 
+    # 📸 우리 앨범 — 인증샷 갤러리
+    p.click('.tab-btn[data-tab="album"]')
+    p.wait_for_timeout(700)
+    shot(p, '14-우리앨범')
+
+    # 크게 보기
+    p.locator('.photo-open').first.click()
+    p.wait_for_timeout(700)
+    shot(p, '15-우리앨범-크게보기')
+    p.click('#lightboxClose')
+    p.wait_for_timeout(400)
+
+    # 인증샷 올리기 창 — 예시 그림을 '고른 사진'처럼 넣어 미리보기까지
+    sample = '/workspace/tmp/album-sample.png'
+    os.makedirs('/workspace/tmp', exist_ok=True)
+    p.locator('.photo-card .photo-frame').first.screenshot(path=sample)
+    p.click('#openPhotoForm')
+    p.wait_for_timeout(500)
+    p.set_input_files('#photoFile', sample)
+    p.wait_for_selector('#photoSize[data-state="ok"]', timeout=20000)
+    p.wait_for_timeout(300)
+    shot(p, '16-우리앨범-올리기')
+    p.click('[data-close="photoModal"]')
+    p.wait_for_timeout(300)
+
     p.click('#settingsBtn')
     p.wait_for_timeout(500)
     shot(p, '09-연결설정')

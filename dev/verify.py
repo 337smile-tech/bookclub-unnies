@@ -7,8 +7,10 @@
   · 도서실 책마다 표지 + '교보문고에서 보기' 링크
   · ↕️ 순서 바꾸기 — ⬆️/⬇️로 이웃한 책과 순서·기간이 맞바뀌고 새로고침해도 유지
   · 📚 내가 다 읽은 책장 — '다 읽었어요'를 누르면 표지가 원목 선반으로 날아가 꽂힌다
+  · 📸 우리 앨범 — 사진 올리기(42,000자 이하 자동 축소)·카드·크게 보기·삭제·새로고침 유지
 """
-import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request
+import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request, struct, zlib
+from datetime import date
 
 ROOT = '/workspace/bookclub-unnies'
 OUT = os.path.join(ROOT, 'dev/verify-shots')
@@ -51,6 +53,33 @@ def shot(page, name):
     p = os.path.join(OUT, name + '.png')
     page.screenshot(path=p, full_page=False)
     return p
+
+
+def make_test_photo(path, w=1280, h=960):
+    """앨범 시험용 사진(PNG)을 라이브러리 없이 만든다. 줄이기 전에는 42,000자보다 훨씬 크다."""
+    rows = []
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            row += bytes(((x * 5 + y * 3) % 256, (x * 2 + 40) % 256, (y * 4 + 90) % 256))
+        rows.append(bytes(row))
+
+    def chunk(tag, data):
+        return (struct.pack('>I', len(data)) + tag + data
+                + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff))
+
+    png = b'\x89PNG\r\n\x1a\n'
+    png += chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+    png += chunk(b'IDAT', zlib.compress(b''.join(rows), 1))
+    png += chunk(b'IEND', b'')
+    with open(path, 'wb') as f:
+        f.write(png)
+    return path
+
+
+TEST_PHOTO = '/workspace/tmp/album-test-photo.png'
+os.makedirs('/workspace/tmp', exist_ok=True)
+TODAY = date.today().strftime('%Y-%m-%d')
 
 B00_LINK = 'https://product.kyobobook.co.kr/detail/S000212321676'
 B00_COVER = 'https://contents.kyobobook.co.kr/sih/fit-in/300x0/pdt/9791198517425.jpg'
@@ -714,6 +743,213 @@ try:
               fixed['oneLiner'] == '내가 남긴 한 문장' and fixed['prog'] == '다 읽었어요', fixed)
         check('시드 갱신·새로고침에서 자바스크립트 예외가 없다', len(err6) == 0, err6[:2])
         ctx6.close()
+
+        # 22) 📸 우리 앨범 — 사진 올리기 · 카드 · 크게 보기 · 삭제 · 새로고침 유지
+        ctx7 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
+                                   locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
+        p7 = ctx7.new_page()
+        err7, con7 = [], []
+        p7.on('pageerror', lambda e: err7.append(str(e)))
+
+        def on_console7(m):
+            if m.type != 'error':
+                return
+            text = m.text or ''
+            if 'youtube' in text or 'noembed' in text or 'ERR_FAILED' in text or 'ERR_ABORTED' in text:
+                return
+            con7.append(text)
+        p7.on('console', on_console7)
+
+        p7.goto(BASE + '/index.html', wait_until='load')
+        p7.wait_for_timeout(700)
+        if p7.locator('#nameGate').is_visible():
+            p7.fill('#gateName', '순희'); p7.click('#gateGo'); p7.wait_for_timeout(400)
+
+        tabinfo = p7.evaluate("""Array.from(document.querySelectorAll('.tab-btn')).map(b => ({
+            tab: b.dataset.tab, label: b.querySelector('.tab-label').textContent.trim()}))""")
+        check('하단 탭이 4개다 (이번 주 모임·도서실·지난 이야기·우리 앨범)',
+              [t['tab'] for t in tabinfo] == ['meeting', 'books', 'archive', 'album'], tabinfo)
+        check('넷째 탭 이름이 「우리 앨범」이다', tabinfo[-1]['label'] == '우리 앨범', tabinfo[-1]['label'])
+
+        layout_js = """(() => {
+            const bar = document.querySelector('.tabbar').getBoundingClientRect();
+            const btns = Array.from(document.querySelectorAll('.tab-btn')).map(b => {
+              const r = b.getBoundingClientRect();
+              const l = b.querySelector('.tab-label');
+              return {left: Math.round(r.left), right: Math.round(r.right), h: Math.round(r.height),
+                      labW: l.scrollWidth, labBox: Math.round(l.getBoundingClientRect().width)};
+            });
+            return {vw: window.innerWidth, barW: Math.round(bar.width),
+                    pageW: document.documentElement.scrollWidth, btns};
+        })()"""
+        lay = p7.evaluate(layout_js)
+        check('390px 화면에서 탭 4개가 화면 안에 나란히 들어간다',
+              lay['barW'] <= lay['vw'] and all(b['left'] >= 0 and b['right'] <= lay['vw'] for b in lay['btns']),
+              f"탭바 {lay['barW']}px / 화면 {lay['vw']}px")
+        check('탭 이름이 잘리지 않는다 (4개 모두)',
+              all(b['labW'] <= b['labBox'] + 1 for b in lay['btns']),
+              [(b['labW'], b['labBox']) for b in lay['btns']])
+        check('탭 버튼 높이 48px 이상', min(b['h'] for b in lay['btns']) >= 48, [b['h'] for b in lay['btns']])
+        check('앨범 탭이 생겨도 가로로 넘치는 부분이 없다', lay['pageW'] <= 390, f"{lay['pageW']}px")
+
+        p7.click('#fontToggle')
+        p7.wait_for_timeout(400)
+        lay2 = p7.evaluate(layout_js)
+        check('가+ 크게 보기에서도 탭 4개가 한 줄로 깔끔히 들어간다',
+              all(b['left'] >= 0 and b['right'] <= lay2['vw'] for b in lay2['btns'])
+              and all(b['labW'] <= b['labBox'] + 1 for b in lay2['btns']), lay2['btns'])
+        check('가+ 크게 보기에서도 가로로 넘치지 않는다', lay2['pageW'] <= 390, f"{lay2['pageW']}px")
+        shot(p7, '20-우리앨범-큰글씨')
+        p7.click('#fontToggle')
+        p7.wait_for_timeout(300)
+
+        p7.click('.tab-btn[data-tab="album"]')
+        p7.wait_for_timeout(500)
+        check('우리 앨범 탭 상단에 「+ 오늘 인증샷 올리기」 버튼이 있다', p7.locator('#openPhotoForm').is_visible())
+        add_h = p7.evaluate("document.querySelector('#openPhotoForm').getBoundingClientRect().height")
+        check('인증샷 올리기 버튼이 크다 (높이 56px 이상)', add_h >= 56, f'{add_h:.0f}px')
+        check('처음 열어도 예시 인증샷 2장이 보인다', p7.locator('.photo-card').count() == 2,
+              p7.locator('.photo-card').count())
+
+        cards = p7.evaluate("""Array.from(document.querySelectorAll('.photo-card')).map(c => ({
+            date: (c.querySelector('.photo-date') || {}).textContent || '',
+            caption: (c.querySelector('.photo-caption') || {}).textContent || '',
+            by: (c.querySelector('.photo-by') || {}).textContent || '',
+            imgW: c.querySelector('img') ? c.querySelector('img').naturalWidth : 0,
+            imgH: c.querySelector('img') ? c.querySelector('img').naturalHeight : 0}))""")
+        check('카드에 날짜·한 줄 메모·올린 사람이 함께 보인다',
+              all(c['date'] and c['caption'] and c['by'] for c in cards), cards)
+        check('최신 모임 날짜가 맨 앞에 온다 (11월 21일 (토))', cards[0]['date'] == '11월 21일 (토)', cards[0]['date'])
+        check('예시 인증샷 그림이 실제로 그려진다',
+              all(c['imgW'] > 100 and c['imgH'] > 100 for c in cards), [(c['imgW'], c['imgH']) for c in cards])
+        shot(p7, '14-우리앨범')
+
+        make_test_photo(TEST_PHOTO)
+        p7.click('#openPhotoForm')
+        p7.wait_for_timeout(400)
+        check('올리기 창에 사진 고르기·모임 날짜·한 줄 메모·올린 사람이 있다',
+              p7.locator('#photoFile').count() == 1 and p7.locator('#pDate').is_visible()
+              and p7.locator('#pCaption').is_visible() and p7.locator('#pUploader').is_visible())
+        check('모임 날짜 기본값이 오늘이다', p7.input_value('#pDate') == TODAY, p7.input_value('#pDate'))
+        check('올린 사람에 내 이름이 채워진다', p7.input_value('#pUploader') == '순희', p7.input_value('#pUploader'))
+        p7.set_input_files('#photoFile', TEST_PHOTO)
+        p7.wait_for_selector('#photoSize[data-state="ok"]', timeout=25000)
+        info = p7.evaluate('window.__unnies.lastPhoto')
+        check('고른 사진이 바로 미리보기로 뜹니다',
+              p7.evaluate("(() => { const i = document.getElementById('photoPreview'); return i.naturalWidth > 0 && !document.getElementById('photoPreviewWrap').hidden; })()"),
+              p7.inner_text('#photoSize'))
+        check('사진을 긴 변 720px 이하로 줄인다', info['side'] <= 720, f"{info['width']}×{info['height']}")
+        check('사진이 42,000자 이하로 줄어든다', info['chars'] <= 42000, f"{info['chars']:,}자")
+        check('줄인 사진이 JPEG(base64)다', info['url'].startswith('data:image/jpeg;base64,'), info['url'][:30])
+        shot(p7, '21-인증샷-올리기')
+
+        p7.fill('#pCaption', '오늘 모임 한 줄 소감 — 앨범 시험')
+        p7.click('#photoSubmit')
+        p7.wait_for_timeout(1000)
+        check('올리면 앨범에 바로 3장이 된다', p7.locator('.photo-card').count() == 3,
+              p7.locator('.photo-card').count())
+        top = p7.evaluate("""(() => {
+            const c = document.querySelector('.photo-card');
+            return {date: (c.querySelector('.photo-date') || {}).textContent || '',
+                    caption: (c.querySelector('.photo-caption') || {}).textContent || '',
+                    by: (c.querySelector('.photo-by') || {}).textContent || ''};
+        })()""")
+        check('방금 올린 사진이 맨 앞에 온다', '앨범 시험' in top['caption'], top)
+        check('올린 사진의 날짜가 「11월 28일 (토)」로 보인다', top['date'] == '11월 28일 (토)', top['date'])
+        check('올린 사람이 그대로 보인다', '순희' in top['by'], top['by'])
+        longest = p7.evaluate("Math.max.apply(null, window.__unnies.photos.map(p => String(p.photoUrl || '').length))")
+        check('앨범에 저장된 사진도 모두 42,000자 이하', longest <= 42000, f'{longest:,}자')
+
+        p7.reload(wait_until='load')
+        p7.wait_for_timeout(1000)
+        p7.click('.tab-btn[data-tab="album"]')
+        p7.wait_for_timeout(500)
+        check('새로고침해도 올린 사진이 그대로 남는다', p7.locator('.photo-card').count() == 3,
+              p7.locator('.photo-card').count())
+
+        p7.locator('.photo-open').first.click()
+        p7.wait_for_timeout(700)
+        check('사진을 누르면 크게 보기가 열린다', p7.locator('#lightbox').is_visible())
+        lb = p7.evaluate("""(() => {
+            const img = document.getElementById('lightboxImg');
+            const r = img.getBoundingClientRect();
+            const c = document.getElementById('lightboxClose').getBoundingClientRect();
+            const d = document.getElementById('lightboxDelete').getBoundingClientRect();
+            return {w: img.naturalWidth, h: img.naturalHeight, boxH: Math.round(r.height),
+                    closeH: Math.round(c.height), delH: Math.round(d.height),
+                    info: document.querySelector('.lightbox-info').textContent};
+        })()""")
+        check('크게 보기 사진이 화면에 크게 그려진다',
+              lb['w'] > 100 and lb['boxH'] >= 240, f"{lb['w']}×{lb['h']} / {lb['boxH']}px")
+        check('크게 보기에 날짜·한 줄 메모·올린 사람이 보인다',
+              '11월 28일 (토)' in lb['info'] and '앨범 시험' in lb['info'] and '순희' in lb['info'], lb['info'][:80])
+        check('크게 보기의 닫기·삭제 버튼이 크다 (높이 52px 이상)',
+              lb['closeH'] >= 52 and lb['delH'] >= 52, f"{lb['closeH']}px / {lb['delH']}px")
+        shot(p7, '15-우리앨범-크게보기')
+        p7.click('#lightboxClose')
+        p7.wait_for_timeout(500)
+        check('닫기 버튼을 누르면 크게 보기가 닫힌다', not p7.locator('#lightbox').is_visible())
+
+        p7.locator('.photo-open').first.click()
+        p7.wait_for_timeout(500)
+        check('상단 닫기 버튼도 있다', p7.locator('#lightbox [data-close="lightbox"]').first.is_visible())
+        p7.click('#lightboxDelete')
+        p7.wait_for_timeout(500)
+        check('삭제는 한 번 더 확인한다', p7.locator('#confirmModal').is_visible())
+        p7.click('#confirmYes')
+        p7.wait_for_timeout(800)
+        check('지우면 앨범에서 바로 사라진다', p7.locator('.photo-card').count() == 2,
+              p7.locator('.photo-card').count())
+        check('삭제한 뒤 크게 보기도 닫힌다', not p7.locator('#lightbox').is_visible())
+        p7.reload(wait_until='load')
+        p7.wait_for_timeout(1000)
+        p7.click('.tab-btn[data-tab="album"]')
+        p7.wait_for_timeout(500)
+        check('새로고침해도 지운 사진은 돌아오지 않는다', p7.locator('.photo-card').count() == 2,
+              p7.locator('.photo-card').count())
+
+        # 시트 연결 모드에서도 올리기·지우기가 시트(모의 서버)에 저장되는지
+        p7.evaluate(f"localStorage.setItem('unnies_api_v1', 'http://127.0.0.1:{API_PORT}/exec')")
+        p7.reload(wait_until='load')
+        p7.wait_for_timeout(1800)
+        p7.click('.tab-btn[data-tab="album"]')
+        p7.wait_for_timeout(500)
+        check('시트 연결 모드에서도 앨범이 열린다',
+              p7.inner_text('#syncChip') == '시트 연결됨' and p7.locator('.photo-card').count() == 2,
+              p7.inner_text('#syncChip'))
+        p7.click('#openPhotoForm')
+        p7.wait_for_timeout(400)
+        p7.set_input_files('#photoFile', TEST_PHOTO)
+        p7.wait_for_selector('#photoSize[data-state="ok"]', timeout=25000)
+        p7.fill('#pCaption', '시트에 저장되는 인증샷')
+        p7.click('#photoSubmit')
+        p7.wait_for_timeout(1500)
+        try:
+            remote = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{API_PORT}/exec', timeout=5).read().decode('utf-8'))
+            rp = remote.get('photos') or []
+            check('시트(모의 서버)에 addPhoto로 사진이 저장된다',
+                  len(rp) == 1 and rp[0].get('caption') == '시트에 저장되는 인증샷'
+                  and str(rp[0].get('uploader')) == '순희' and len(str(rp[0].get('photoUrl'))) <= 42000, rp[:1])
+            live_id = rp[0].get('id') if rp else ''
+        except Exception as e:
+            live_id = ''
+            check('시트(모의 서버)에 addPhoto로 사진이 저장된다', False, e)
+        p7.locator('.photo-open').first.click()
+        p7.wait_for_timeout(500)
+        p7.click('#lightboxDelete')
+        p7.wait_for_timeout(500)
+        p7.click('#confirmYes')
+        p7.wait_for_timeout(1500)
+        try:
+            remote2 = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{API_PORT}/exec', timeout=5).read().decode('utf-8'))
+            left = [r for r in (remote2.get('photos') or []) if r.get('id') == live_id]
+            check('시트 연결 모드에서 지우면 시트에서도 사라진다 (deletePhoto)', not left, left)
+        except Exception as e:
+            check('시트 연결 모드에서 지우면 시트에서도 사라진다 (deletePhoto)', False, e)
+
+        check('앨범 화면에서 자바스크립트 예외가 없다', len(err7) == 0, err7[:2])
+        check('앨범 화면에서 콘솔 오류 0건', len(con7) == 0, con7[:2])
+        ctx7.close()
 
         browser.close()
 finally:

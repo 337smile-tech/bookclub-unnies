@@ -936,6 +936,243 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   15%, 55% { box-shadow: 0 0 0 4px rgba(166, 75, 42, 0.38), 0 8px 20px rgba(166, 75, 42, 0.28); }
 }
 
+/* ───────── 📸 우리 앨범 ───────── */
+.album-add { margin: 2px 0 0; }
+.album-note { margin: 10px 0 18px; }
+
+.album-head { margin: 0 2px 10px; }
+.album-head .section-title { margin: 0; }
+
+.album-count {
+  display: inline-block;
+  min-width: 1.7em;
+  text-align: center;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  padding: 1px 10px;
+  vertical-align: 2px;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+
+.photo-empty { grid-column: 1 / -1; }
+
+/* 앨범 카드 — 따뜻한 종이 사진첩 느낌 */
+.photo-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.photo-open {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 0 11px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.photo-open:active { transform: scale(0.99); }
+
+.photo-frame {
+  display: block;
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: var(--cream-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.photo-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-date {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--accent-dark);
+  padding: 8px 10px 0;
+  line-height: 1.35;
+}
+
+.photo-caption {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--brown);
+  line-height: 1.45;
+  padding: 3px 10px 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.photo-by {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted);
+  padding: 6px 10px 0;
+  line-height: 1.35;
+}
+
+/* 사진 고르기 — 큰 점선 버튼 (누르면 사진첩·카메라) */
+.photo-pick {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 120px;
+  padding: 16px 14px;
+  border: 3px dashed var(--accent);
+  border-radius: 18px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 800;
+  font-size: 1.02rem;
+  text-align: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.photo-pick:active { background: #F1D8C7; }
+
+.photo-pick-icon { font-size: 2.1rem; line-height: 1; }
+
+.photo-file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.photo-preview-wrap { margin-top: 12px; }
+
+.photo-preview-img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  background: var(--cream-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.photo-size {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 8px;
+  min-height: 1.2em;
+  line-height: 1.45;
+}
+
+.photo-size[data-state="busy"] { color: var(--accent-dark); }
+.photo-size[data-state="ok"] { color: var(--green); }
+.photo-size[data-state="fail"] { color: var(--accent-dark); }
+
+/* 크게 보기 (라이트박스) */
+.modal.lightbox {
+  align-items: stretch;
+  background: rgba(28, 16, 14, 0.96);
+}
+
+.lightbox-inner {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  height: 100%;
+  max-height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+}
+
+.lightbox-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.lb-btn {
+  min-height: 56px;
+  font-size: 1rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.lightbox-figure {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#lightboxImg {
+  max-width: 100%;
+  max-height: 58vh;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #000;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.lightbox-info {
+  flex: 0 0 auto;
+  background: rgba(255, 253, 250, 0.97);
+  color: var(--brown);
+  border-radius: 14px;
+  padding: 12px 14px;
+  line-height: 1.5;
+}
+
+.lb-date {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--accent-dark);
+}
+
+.lb-caption {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--brown);
+  margin-top: 4px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lb-by {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
 /* ───────── ↕️ 책 순서 바꾸기 ───────── */
 .block-head-actions {
   display: flex;
@@ -1087,9 +1324,9 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   background: #FFFDFA;
   border-top: 2px solid var(--line);
   box-shadow: 0 -3px 14px rgba(61, 44, 46, 0.08);
@@ -1101,8 +1338,9 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: 0;
   min-height: 62px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   border: 2px solid transparent;
   border-radius: 14px;
   background: none;
@@ -1111,8 +1349,17 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   cursor: pointer;
 }
 
-.tab-icon { font-size: 1.4rem; line-height: 1.1; }
-.tab-label { font-size: 0.78rem; line-height: 1.2; text-align: center; }
+.tab-icon { font-size: 1.32rem; line-height: 1.1; }
+.tab-label {
+  font-size: 0.74rem;
+  line-height: 1.18;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+html[data-font="large"] .tab-label { font-size: 0.68rem; }
 
 .tab-btn.is-active {
   background: var(--accent-soft);
@@ -1265,6 +1512,8 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
 @media (min-width: 640px) {
   .video-actions { grid-template-columns: 2fr 1fr; }
   .tab-label { font-size: 0.85rem; }
+  html[data-font="large"] .tab-label { font-size: 0.8rem; }
+  .photo-grid { grid-template-columns: repeat(3, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {

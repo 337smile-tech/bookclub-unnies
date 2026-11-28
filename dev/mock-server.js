@@ -55,7 +55,8 @@ const db = {
     { id: 'c_sample_02', videoId: 'v_sample_01', name: '순희', text: '51 대 49에서 멈추지 말고, 고른 쪽을 100으로 만들어 가는 게 중요하다는 말이 좋았습니다.', createdAt: '2026-11-28T06:35:00+09:00', likes: [] }
   ],
   books: [],
-  progress: [{ bookId: 'b00', name: 'Star', status: '읽고 있어요', updatedAt: '2026-11-28T05:45:00+09:00' }]
+  progress: [{ bookId: 'b00', name: 'Star', status: '읽고 있어요', updatedAt: '2026-11-28T05:45:00+09:00' }],
+  photos: []
 };
 
 // 기본 책 목록은 앱의 초기 데이터와 같게 맞춰 둡니다.
@@ -89,6 +90,7 @@ function all() {
     comments: db.comments,
     books: db.books,
     progress: db.progress,
+    photos: db.photos,
     updatedAt: new Date().toISOString()
   };
 }
@@ -151,6 +153,16 @@ const server = http.createServer((req, res) => {
           if (!row) { row = { bookId: p.bookId, name: p.name, status: p.status, updatedAt: new Date().toISOString() }; db.progress.push(row); }
           else { row.status = p.status; row.updatedAt = new Date().toISOString(); }
           return json(res, { ok: true });
+        }
+        case 'addPhoto':
+          if (!p.id || !p.photoUrl) return json(res, { ok: false, error: '사진 정보 부족' });
+          if (String(p.photoUrl).length > 49000) return json(res, { ok: false, error: '사진이 너무 큼' });
+          if (!db.photos.some(x => x.id === p.id)) db.photos.push(p);
+          return json(res, { ok: true });
+        case 'deletePhoto': {
+          const before = db.photos.length;
+          db.photos = db.photos.filter(x => x.id !== p.id);
+          return json(res, { ok: true, removed: before - db.photos.length });
         }
         default:
           return json(res, { ok: false, error: '알 수 없는 요청' });

@@ -106,6 +106,19 @@
     <div id="oneLinerList" class="oneliner-list"></div>
   </section>
 
+  <!-- ───────────── 4. 📸 우리 앨범 ───────────── -->
+  <section id="tab-album" class="panel" data-panel="album" hidden>
+    <p class="page-kicker">📸 우리 앨범</p>
+
+    <button id="openPhotoForm" class="btn btn-primary btn-block btn-xl album-add" type="button">+ 오늘 인증샷 올리기</button>
+    <p class="foot-note album-note">사진을 고르면 알아서 작게 줄여 올라가요.<br />사진을 누르면 크게 볼 수 있어요.</p>
+
+    <div class="block-head album-head">
+      <h2 class="section-title" id="albumTitle">함께한 날들의 인증샷 <span class="album-count" id="photoCount">0장</span></h2>
+    </div>
+    <div id="photoGrid" class="photo-grid" aria-live="polite"></div>
+  </section>
+
 </main>
 
 <nav class="tabbar" aria-label="주요 메뉴">
@@ -115,11 +128,15 @@
   </button>
   <button class="tab-btn" type="button" data-tab="books">
     <span class="tab-icon" aria-hidden="true">📚</span>
-    <span class="tab-label">2주 1권 도서실</span>
+    <span class="tab-label">도서실</span>
   </button>
   <button class="tab-btn" type="button" data-tab="archive">
     <span class="tab-icon" aria-hidden="true">📝</span>
     <span class="tab-label">지난 이야기</span>
+  </button>
+  <button class="tab-btn" type="button" data-tab="album">
+    <span class="tab-icon" aria-hidden="true">📸</span>
+    <span class="tab-label">우리 앨범</span>
   </button>
 </nav>
 
@@ -217,6 +234,66 @@
       <button type="button" class="btn btn-ghost btn-lg" data-close="lineModal">그만두기</button>
       <button type="button" id="lineSave" class="btn btn-primary btn-lg">남기기</button>
     </div>
+  </div>
+</div>
+
+<!-- 인증샷 올리기 -->
+<div id="photoModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="photoModalTitle">
+  <div class="modal-box">
+    <h2 class="modal-title" id="photoModalTitle">📸 오늘 인증샷 올리기</h2>
+    <p class="modal-sub">사진을 고르면 이 앱이 알아서 작게 줄여요. 그대로 올리시면 됩니다.</p>
+    <form id="photoForm">
+      <label class="field-label" for="photoFile">사진 고르기</label>
+      <div class="photo-pick">
+        <span class="photo-pick-icon" aria-hidden="true">📷</span>
+        <span class="photo-pick-text" id="photoPickText">사진첩에서 사진 고르기</span>
+        <input id="photoFile" class="photo-file-input" type="file" accept="image/*" aria-label="사진 고르기" />
+      </div>
+
+      <div id="photoPreviewWrap" class="photo-preview-wrap" hidden>
+        <img id="photoPreview" class="photo-preview-img" alt="올릴 사진 미리보기" />
+      </div>
+      <p id="photoSize" class="photo-size" aria-live="polite"></p>
+
+      <label class="field-label" for="pDate">모임 날짜</label>
+      <input id="pDate" type="date" />
+
+      <label class="field-label" for="pCaption">한 줄 메모 <span class="opt">(안 쓰셔도 돼요)</span></label>
+      <div class="input-with-mic">
+        <input id="pCaption" type="text" placeholder="오늘 모임 한 줄 소감이나 기념 메모" />
+        <button class="mic-btn" type="button" data-mic="pCaption" aria-label="말로 적기">🎤</button>
+      </div>
+
+      <label class="field-label" for="pUploader">올린 사람</label>
+      <div class="input-with-mic">
+        <input id="pUploader" type="text" placeholder="이름" />
+        <button class="mic-btn" type="button" data-mic="pUploader" aria-label="말로 적기">🎤</button>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-lg" data-close="photoModal">그만두기</button>
+        <button type="submit" class="btn btn-primary btn-lg" id="photoSubmit">올리기</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 인증샷 크게 보기 -->
+<div id="lightbox" class="modal lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lightboxDate">
+  <div class="lightbox-inner">
+    <div class="lightbox-actions">
+      <button type="button" class="btn btn-danger-ghost lb-btn" id="lightboxDelete">🗑 이 사진 지우기</button>
+      <button type="button" class="btn btn-ghost lb-btn" data-close="lightbox">✕ 닫기</button>
+    </div>
+    <figure class="lightbox-figure">
+      <img id="lightboxImg" alt="인증샷 크게 보기" />
+    </figure>
+    <div class="lightbox-info">
+      <p class="lb-date" id="lightboxDate"></p>
+      <p class="lb-caption" id="lightboxCaption"></p>
+      <p class="lb-by" id="lightboxBy"></p>
+    </div>
+    <button type="button" class="btn btn-primary lb-btn" id="lightboxClose" data-close="lightbox">닫기</button>
   </div>
 </div>
 
