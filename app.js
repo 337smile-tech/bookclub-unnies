@@ -909,7 +909,7 @@
   }
 
   function renderMe() {
-    $('#meName').textContent = me || '이름';
+    $('#meName').textContent = me || '이름 적기';
   }
 
   function renderVideo() {
@@ -2109,8 +2109,6 @@
     bind();
     setupMic(document);
     renderAll();
-
-    if (!me) openGate();
 
     if (apiUrl) {
       setSync('loading');
