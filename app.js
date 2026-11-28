@@ -714,6 +714,7 @@
     saveState();
     ta.value = '';
     renderComments();
+    document.getElementById('commentList').scrollIntoView({ block: 'center' });
     toast('생각을 남겼어요. 고맙습니다!');
     push('addComment', row);
   }
@@ -794,6 +795,7 @@
     saveState();
     closeModal('videoModal');
     renderAll();
+    window.scrollTo(0, 0);
     if (!me && presenter) { me = presenter; lsSet(LS.me, me); renderMe(); }
     toast('이번 주 영상을 올렸어요. 고맙습니다!');
     push('addVideo', row);

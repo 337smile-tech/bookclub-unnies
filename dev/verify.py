@@ -3,7 +3,7 @@
 import http.server, socketserver, threading, functools, subprocess, json, os, sys, time
 
 ROOT = '/workspace/bookclub-unnies'
-OUT = os.path.join(ROOT, 'screenshots')
+OUT = os.path.join(ROOT, 'dev/verify-shots')
 os.makedirs(OUT, exist_ok=True)
 STATIC_PORT = 8800
 API_PORT = 8801
@@ -32,6 +32,7 @@ time.sleep(1.2)
 from playwright.sync_api import sync_playwright
 
 console_errors = []
+third_party_errors = []
 page_errors = []
 failed_requests = []
 
@@ -54,7 +55,16 @@ try:
                                   is_mobile=True, has_touch=True, locale='ko-KR',
                                   timezone_id='Asia/Seoul')
         page = ctx.new_page()
-        page.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
+        def on_console(m):
+            if m.type != 'error':
+                return
+            # 유튜브 임베드 플레이어가 스스로 남기는 안내는 우리 앱 오류가 아니므로 따로 센다
+            loc = (m.location or {}).get('url', '') if isinstance(m.location, dict) else ''
+            if 'youtube' in loc or 'compute-pressure' in m.text:
+                third_party_errors.append(m.text)
+            else:
+                console_errors.append(m.text)
+        page.on('console', on_console)
         page.on('pageerror', lambda e: page_errors.append(str(e)))
         page.on('requestfailed', lambda r: failed_requests.append(r.url))
 
@@ -255,7 +265,9 @@ try:
         shot(page, '10-새로고침후')
 
         # 18) 콘솔 오류
-        check('브라우저 콘솔 오류 0건', len(console_errors) == 0, console_errors[:3])
+        check('브라우저 콘솔 오류 0건 (우리 코드 기준)', len(console_errors) == 0, console_errors[:3])
+        if third_party_errors:
+            print('  (참고) 유튜브 임베드가 남긴 안내:', third_party_errors[:2])
         check('자바스크립트 예외 0건', len(page_errors) == 0, page_errors[:3])
 
         # 데스크톱 폭에서도 한 번 확인
@@ -277,6 +289,6 @@ finally:
 ok = sum(1 for r in results if r['ok'])
 print(f'\n총 {len(results)}개 검사 · 통과 {ok} · 실패 {len(results)-ok}')
 print('실패 목록:', [r['name'] for r in results if not r['ok']])
-json.dump({'results': results, 'console_errors': console_errors, 'page_errors': page_errors,
+json.dump({'results': results, 'console_errors': console_errors, 'third_party_errors': third_party_errors, 'page_errors': page_errors,
            'failed_requests': failed_requests[:10]},
           open('/workspace/tmp/verify.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

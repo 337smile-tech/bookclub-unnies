@@ -8,6 +8,10 @@
 | --- | --- | --- |
 | ![이번 주 모임](screenshots/02-이번주모임.png) | ![도서실](screenshots/04-도서실.png) | ![지난 이야기](screenshots/08-지난이야기.png) |
 
+| 가+ 큰 글씨 | 영상 올리기 (당번) | 연결 설정 |
+| --- | --- | --- |
+| ![큰 글씨](screenshots/03-큰글씨.png) | ![영상 올리기](screenshots/05-영상올리기.png) | ![연결 설정](screenshots/09-연결설정.png) |
+
 ---
 
 ## 1. 무엇을 할 수 있나요
@@ -82,8 +86,9 @@ bookclub-unnies/
 │   └─ 배포가이드.md
 ├─ dev/
 │   ├─ mock-server.js    로컬에서 시트 없이 연결 모드 시험용
-│   └─ verify.py         브라우저 자동 검사 (모바일 390×844)
-└─ screenshots/          검증 화면 캡처
+│   ├─ verify.py         브라우저 자동 검사 (모바일 390×844)
+│   └─ demo-shots.py     README 화면 캡처 다시 만들기
+└─ screenshots/          README에 쓰는 화면 캡처
 ```
 
 ## 6. 구글 시트 데이터 구조
@@ -113,6 +118,7 @@ API 약속 (Apps Script)
 ## 7. 검증 결과
 
 `dev/verify.py` 로 모바일 뷰포트(390×844)에서 44개 항목을 자동 확인했습니다 — **44개 모두 통과**.
+(검사 화면은 `dev/verify-shots/` 에 저장되며 저장소에는 올리지 않습니다. README 사진은 `dev/demo-shots.py` 로 다시 만들 수 있습니다.)
 
 - 콘솔 오류 0건, 자바스크립트 예외 0건
 - 이름 입력 → 바로 입장, 상단 이름 표시
