@@ -63,9 +63,10 @@ const seedBooks = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 const m = seedBooks.match(/const SEED_BOOKS = (\[[\s\S]*?\]);/);
 if (m) {
   try {
-    db.books = JSON.parse(m[1].replace(/'/g, '"')).map(b => Object.assign({ updatedAt: '2026-11-28T05:45:00+09:00' }, b));
+    // app.js의 SEED_BOOKS는 따옴표 없는 키를 쓰므로 코드로 읽어 온다 (개발용 파일)
+    db.books = (new Function('return ' + m[1]))().map(b => Object.assign({ updatedAt: '2026-11-28T05:45:00+09:00' }, b));
   } catch (e) {
-    console.error('SEED_BOOKS 파싱 실패', e.message);
+    console.error('SEED_BOOKS 읽기 실패', e.message);
   }
 }
 

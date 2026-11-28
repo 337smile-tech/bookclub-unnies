@@ -45,7 +45,7 @@
     { id: 'b23', order: 23, title: '뇌는 어떻게 의지를 만드는가', author: '가브리엘라 스반베리', category: '자기 계발', startDate: '2027-11-05', endDate: '2027-11-18', status: '시작 전', oneLiner: '', oneLinerBy: '' },
     { id: 'b24', order: 24, title: '나를 지키는 뇌과학', author: '여르미', category: '자기 계발', startDate: '2027-11-19', endDate: '2027-12-02', status: '시작 전', oneLiner: '', oneLinerBy: '' },
     { id: 'b25', order: 25, title: '나뭇잎 프레디 이야기', author: '레오 버스카글리아 · 엄유진', category: '인문교양', startDate: '2027-12-03', endDate: '2027-12-16', status: '시작 전', oneLiner: '', oneLinerBy: '' },
-    { id: 'b26', order: 26, title: '다정함이 살아남는다', author: '브라이언 헤어, 버네사 우즈', category: '인문교양', startDate: '2027-12-17', endDate: '2027-12-30', status: '시작 전', oneLiner: '', oneLinerBy: '' }
+    { id: 'b26', order: 26, title: '다정한 것이 살아남는다', author: '브라이언 헤어, 버네사 우즈', category: '인문교양', startDate: '2027-12-17', endDate: '2027-12-30', status: '시작 전', oneLiner: '', oneLinerBy: '' }
   ];
 
   /* ---------- 책 표지·교보문고 링크 (불변의 법칙 + 2027년 26권) ----------
@@ -105,6 +105,7 @@
   /* ---------- 상태 ---------- */
   let state = loadState();
   let me = lsGet(LS.me) || '';
+  let reorderMode = false; // ↕️ 순서 바꾸기 모드
   let apiUrl = (lsGet(LS.api) || '').trim();
   let clubCode = lsGet(LS.code) || '';
   let pending = readJSON(LS.pending, []);
@@ -180,6 +181,19 @@
   }
 
   /* ---------- 저장/동기화 ---------- */
+  /* 예전에 저장된 기록의 책 제목을 지금 제목으로 바로잡는다 */
+  function fixBookTitles(list) {
+    const TITLE_FIXES = {
+      '다정함이 살아남는다': '다정한 것이 살아남는다'
+    };
+    (list || []).forEach(b => {
+      if (!b) return;
+      const fixed = TITLE_FIXES[String(b.title || '').trim()];
+      if (fixed) b.title = fixed;
+    });
+    return list;
+  }
+
   /* 책마다 표지·교보문고 링크를 채워 준다 (예전에 저장된 기록·시트에 없을 때) */
   function withBookMedia(list) {
     return (list || []).map(b => {
@@ -224,7 +238,7 @@
       return fresh;
     }
     return {
-      books: withBookMedia(saved.books || []),
+      books: fixBookTitles(withBookMedia(saved.books || [])),
       videos: saved.videos || [],
       comments: saved.comments || [],
       progress: saved.progress || []
@@ -282,7 +296,7 @@
     if (!silent) setSync('loading');
     try {
       const data = await apiGetAll();
-      if (Array.isArray(data.books) && data.books.length) state.books = withBookMedia(data.books);
+      if (Array.isArray(data.books) && data.books.length) state.books = fixBookTitles(withBookMedia(data.books));
       if (Array.isArray(data.videos) && data.videos.length) state.videos = data.videos;
       if (Array.isArray(data.comments)) state.comments = data.comments;
       if (Array.isArray(data.progress)) state.progress = data.progress;
@@ -553,6 +567,9 @@
   }
 
   function renderBooks() {
+    showBookViews(!reorderMode);
+    if (reorderMode) { renderReorderList(); return; }
+
     const { book, mode } = pickCurrentBook();
     const host = $('#currentBook');
 
@@ -643,6 +660,151 @@
       });
     });
     bindBookActions(listHost);
+  }
+
+  /* ---------- 동작: 책 순서 바꾸기 (⬆️ 위로 / ⬇️ 아래로) ---------- */
+
+  /* 순서 바꾸기 모드에 맞춰 화면 조각을 보이고 감춘다 */
+  function showBookViews(normal) {
+    const show = (sel, on) => { const el = $(sel); if (el) el.hidden = !on; };
+    show('#currentBook', normal);
+    show('#bookList', normal);
+    show('#listNote', normal);
+    show('#reorderList', !normal);
+    show('#reorderNote', !normal);
+    show('#openBookForm', normal);
+
+    const btn = $('#reorderToggle');
+    if (btn) {
+      btn.textContent = reorderMode ? '✅ 순서 저장(완료)' : '↕️ 순서 바꾸기';
+      btn.setAttribute('aria-pressed', reorderMode ? 'true' : 'false');
+      btn.classList.toggle('btn-primary', reorderMode);
+      btn.classList.toggle('btn-ghost', !reorderMode);
+      btn.title = reorderMode ? '바뀐 순서는 이미 저장됐어요. 눌러서 마쳐요.' : '책 순서를 위아래로 바꿔요';
+    }
+    const title = $('#booksListTitle');
+    if (title) title.textContent = reorderMode ? '📚 책 순서 정하기' : '📚 이어서 읽을 책';
+  }
+
+  function setReorderMode(on) {
+    reorderMode = !!on;
+    renderBooks();
+    if (reorderMode) {
+      const first = $('#reorderList [data-move]');
+      if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+      toast('⬆️ 위로·⬇️ 아래로를 눌러 순서를 바꿔 보세요.');
+    } else {
+      toast('책 순서를 저장했어요.');
+    }
+  }
+
+  function renderReorderList() {
+    const host = $('#reorderList');
+    const list = sortedBooks();
+    if (!list.length) {
+      host.innerHTML = '<div class="empty">아직 등록된 책이 없어요.<br />위의 <b>+ 새 책 추가</b>로 첫 책을 등록해 주세요.</div>';
+      return;
+    }
+
+    const pick = pickCurrentBook();
+    const cur = pick.book;
+    const badge = pick.mode === 'next' ? '곧 읽을 책' : (pick.mode === 'past' ? '지난 책' : '지금 읽는 책');
+    host.innerHTML = list.map((b, i) => {
+      const isCur = !!(cur && cur.id === b.id);
+      const first = i === 0, last = i === list.length - 1;
+      return '<article class="book-item reorder-item' + (isCur ? ' is-current' : '') + '" data-reorder="' + esc(b.id) + '">' +
+        '<div class="reorder-row">' +
+          '<span class="book-num">' + (i + 1) + '</span>' +
+          '<span class="reorder-thumb">' + coverHTML(b) + '</span>' +
+          '<span class="reorder-info">' +
+            (isCur ? '<span class="reorder-badge">' + badge + '</span>' : '') +
+            '<span class="book-title">' + esc(b.title) + '</span>' +
+            '<span class="book-sub">' + fmtRange(b.startDate, b.endDate) + (b.author ? ' · ' + esc(b.author) : '') + '</span>' +
+          '</span>' +
+        '</div>' +
+        '<div class="reorder-actions">' +
+          '<button class="btn btn-ghost reorder-btn" type="button" data-move="up" data-book="' + esc(b.id) + '"' +
+            (first ? ' disabled' : '') + ' aria-label="' + esc(b.title) + ' 위로 옮기기">⬆️ 위로</button>' +
+          '<button class="btn btn-ghost reorder-btn" type="button" data-move="down" data-book="' + esc(b.id) + '"' +
+            (last ? ' disabled' : '') + ' aria-label="' + esc(b.title) + ' 아래로 옮기기">⬇️ 아래로</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    $$('[data-move]', host).forEach(btn => {
+      btn.addEventListener('click', () => moveBook(btn.dataset.book, btn.dataset.move));
+    });
+  }
+
+  /* 화면에 보이는 순서 그대로 0,1,2… 로 순번을 다시 매긴다 (순번이 없거나 겹칠 때만) */
+  function renumberOrders() {
+    const changed = [];
+    sortedBooks().forEach((b, idx) => {
+      if (Number(b.order) !== idx) {
+        b.order = idx;
+        b.updatedAt = new Date().toISOString();
+        changed.push(b);
+      }
+    });
+    return changed;
+  }
+
+  /* 이웃한 책과 순번·읽는 기간(startDate·endDate)을 맞바꾼다 */
+  function moveBook(bookId, dir) {
+    let list = sortedBooks();
+    let i = list.findIndex(b => b.id === bookId);
+    if (i < 0) return;
+    let j = dir === 'up' ? i - 1 : i + 1;
+    if (j < 0 || j >= list.length) return;
+
+    let extra = [];
+    let a = list[i], b = list[j];
+    // 순번(order)이 없거나 겹쳐 있으면 두 책의 순번만 바꿔서는 자리가 그대로다 → 순번을 새로 매긴다
+    if (!isFinite(Number(a.order)) || !isFinite(Number(b.order)) || Number(a.order) === Number(b.order)) {
+      extra = renumberOrders();
+      list = sortedBooks();
+      i = list.findIndex(x => x.id === bookId);
+      j = dir === 'up' ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      a = list[i]; b = list[j];
+    }
+
+    const aOrder = a.order, bOrder = b.order;
+    const aStart = a.startDate || '', aEnd = a.endDate || '';
+    const bStart = b.startDate || '', bEnd = b.endDate || '';
+    const now = new Date().toISOString();
+
+    a.order = bOrder; a.updatedAt = now;
+    b.order = aOrder; b.updatedAt = now;
+    // 읽는 기간은 두 책 모두 날짜가 있을 때만 맞바꾼다 (한쪽이라도 날짜가 없으면 순서만 바꿔 기간이 망가지지 않게)
+    const bothDated = !!(aStart && aEnd && bStart && bEnd);
+    if (bothDated) {
+      a.startDate = bStart; a.endDate = bEnd;
+      b.startDate = aStart; b.endDate = aEnd;
+    }
+
+    saveState();
+    renderBooks();
+
+    // 두 권의 순서·기간을 시트에도 저장 (그 밖에 순번을 새로 매긴 책이 있으면 함께)
+    extra.forEach(x => {
+      if (x.id === a.id || x.id === b.id) return;
+      push('updateBook', { id: x.id, fields: { order: x.order } });
+    });
+    const fieldsA = { order: a.order };
+    const fieldsB = { order: b.order };
+    if (bothDated) {
+      fieldsA.startDate = a.startDate; fieldsA.endDate = a.endDate;
+      fieldsB.startDate = b.startDate; fieldsB.endDate = b.endDate;
+    }
+    push('updateBook', { id: a.id, fields: fieldsA });
+    push('updateBook', { id: b.id, fields: fieldsB });
+
+    toast('「' + a.title + '」 ↔ 「' + b.title + '」 순서를 바꿨어요.');
+
+    // 같은 책의 같은 방향 버튼으로 초점을 되돌려 준다 (연달아 누르기 편하게)
+    const again = $('#reorderList [data-book="' + a.id.replace(/"/g, '') + '"][data-move="' + dir + '"]');
+    if (again && !again.disabled) { try { again.focus({ preventScroll: true }); } catch (e) {} }
   }
 
   function bindBookActions(scope) {
@@ -1058,6 +1220,7 @@
     $('#gateName').addEventListener('keydown', e => { if (e.key === 'Enter') submitGate(); });
 
     $('#openVideoForm').addEventListener('click', openVideoForm);
+    $('#reorderToggle').addEventListener('click', () => setReorderMode(!reorderMode));
     $('#openBookForm').addEventListener('click', () => openBookForm(null));
     $('#videoForm').addEventListener('submit', submitVideo);
     $('#bookForm').addEventListener('submit', submitBook);
@@ -1132,6 +1295,7 @@
     get state() { return state; },
     get me() { return me; },
     get pickedTitle() { return pickedTitle; },
-    linkOf, coverOf, setProgress, switchTab, applyFont
+    get reorderMode() { return reorderMode; },
+    linkOf, coverOf, setProgress, switchTab, applyFont, moveBook, setReorderMode
   };
 })();

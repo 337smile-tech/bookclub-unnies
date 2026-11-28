@@ -62,6 +62,13 @@ with sync_playwright() as pw:
     p.wait_for_timeout(500)
     shot(p, '04-도서실')
 
+    # ↕️ 순서 바꾸기 모드
+    p.click('#reorderToggle')
+    p.wait_for_timeout(700)
+    shot(p, '10-순서바꾸기')
+    p.click('#reorderToggle')
+    p.wait_for_timeout(500)
+
     p.locator('#bookList .book-head').first.click()
     p.wait_for_timeout(300)
     shot(p, '06-도서실-펼침')

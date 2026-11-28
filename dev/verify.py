@@ -5,8 +5,9 @@
   · 이번 주 모임 화면은 영상 카드 + 영상 올리기 버튼만 (질문·생각·공감 없음)
   · 영상 올리기 창은 '유튜브 링크 + 올린 사람' 두 칸, 제목은 oEmbed로 자동
   · 도서실 책마다 표지 + '교보문고에서 보기' 링크
+  · ↕️ 순서 바꾸기 — ⬆️/⬇️로 이웃한 책과 순서·기간이 맞바뀌고 새로고침해도 유지
 """
-import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse
+import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request
 
 ROOT = '/workspace/bookclub-unnies'
 OUT = os.path.join(ROOT, 'dev/verify-shots')
@@ -310,6 +311,122 @@ try:
         check('시트 모드에서도 교보문고 링크가 살아 있다', href2 == B00_LINK, href2)
         shot(page, '10-새로고침후')
 
+        # ───────── ↕️ 책 순서 바꾸기 ─────────
+        page.click('#reorderToggle')
+        page.wait_for_timeout(500)
+        check('「↕️ 순서 바꾸기」를 켜면 순서 목록이 나온다', page.locator('#reorderList').is_visible())
+        check('순서를 바꾸는 동안 「지금 읽는 책」 카드는 감춘다', not page.locator('#currentBook').is_visible())
+        check('순서 바꾸는 동안 「+ 새 책 추가」는 감춘다', not page.locator('#openBookForm').is_visible())
+        t_txt = page.inner_text('#reorderToggle')
+        check('상단 버튼이 「✅ 순서 저장(완료)」로 바뀐다', '순서 저장' in t_txt, t_txt)
+
+        n_state = page.evaluate("window.__unnies.state.books.length")
+        n_items = page.locator('#reorderList .book-item').count()
+        check('전체 책이 한 목록에 나온다 (지금 읽는 책 포함)', n_items == n_state, f'목록 {n_items} / 책 {n_state}')
+        cur_badge = page.evaluate("""(() => {
+            const it = document.querySelector('#reorderList .book-item.is-current');
+            return it ? it.querySelector('.book-title').textContent.trim() : '';
+        })()""")
+        check('목록에서도 「지금 읽는 책」이 표시된다', cur_badge == '불변의 법칙', cur_badge)
+        n_move = page.locator('#reorderList [data-move]').count()
+        check('책마다 ⬆️ 위로·⬇️ 아래로 버튼이 있다', n_move == n_items * 2, f'{n_move}개')
+        move_h = page.evaluate("""(() => {
+            const bs = Array.from(document.querySelectorAll('#reorderList [data-move]'));
+            return Math.min.apply(null, bs.map(b => b.getBoundingClientRect().height));
+        })()""")
+        check('⬆️/⬇️ 버튼 터치 영역이 48px 이상', move_h >= 48, f'{move_h:.0f}px')
+        check('맨 위 책의 ⬆️는 누를 수 없다', page.locator('#reorderList .book-item').first.locator('[data-move="up"]').is_disabled())
+        check('맨 아래 책의 ⬇️는 누를 수 없다', page.locator('#reorderList .book-item').last.locator('[data-move="down"]').is_disabled())
+
+        def book_state(title):
+            return page.evaluate("""(t) => {
+                const b = window.__unnies.state.books.find(x => x.title === t);
+                return b ? { order: b.order, start: b.startDate || '', end: b.endDate || '' } : null;
+            }""", title)
+
+        def order_titles(n=3):
+            return page.evaluate("""(n) => Array.from(document.querySelectorAll('#reorderList .book-item'))
+                .slice(0, n).map(it => it.querySelector('.book-title').textContent.trim())""", n)
+
+        shot(page, '13-순서바꾸기')
+        before_titles = order_titles(2)
+        b_before = book_state(before_titles[0])
+        n_before = book_state(before_titles[1])
+        check('처음 두 책은 불변의 법칙 → 시추에이티드',
+              before_titles == ['불변의 법칙', '시추에이티드'], before_titles)
+
+        page.click('#reorderList .book-item:nth-child(1) [data-move="down"]')
+        page.wait_for_timeout(600)
+        after_titles = order_titles(2)
+        check('⬇️를 누르면 이웃한 두 책의 자리가 실제로 바뀐다',
+              after_titles == [before_titles[1], before_titles[0]], after_titles)
+        b_after = book_state(before_titles[0])
+        n_after = book_state(before_titles[1])
+        check('불변의 법칙이 이웃 책의 순번·시작일·마치는 날을 받는다',
+              b_after == n_before, f'{b_before} → {b_after} / 이웃 {n_before}')
+        check('시추에이티드가 불변의 법칙의 순번·기간을 받는다',
+              n_after == b_before, f'{n_before} → {n_after} / 이웃 {b_before}')
+        check('순서를 바꾸면 「지금 읽는 책」 표시도 옮겨 간다',
+              page.evaluate("""(() => {
+                  const it = document.querySelector('#reorderList .book-item.is-current');
+                  return it ? it.querySelector('.book-title').textContent.trim() : '';
+              })()""") == '시추에이티드')
+        saved = page.evaluate("""(() => {
+            const st = JSON.parse(localStorage.getItem('unnies_state_v1'));
+            const a = st.books.find(b => b.title === '시추에이티드');
+            return { order: a.order, start: a.startDate, end: a.endDate };
+        })()""")
+        check('바꾼 순서가 이 기기에 먼저 저장된다', saved == b_before, saved)
+
+        # 시트(Apps Script)에도 두 건이 저장됐는지 — 모의 서버에 남은 값으로 확인
+        try:
+            remote = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{API_PORT}/exec', timeout=5).read().decode('utf-8'))
+            r_books = {b['title']: b for b in remote.get('books', [])}
+            rb = r_books.get('불변의 법칙') or {}
+            rn = r_books.get('시추에이티드') or {}
+            check('시트에도 두 책의 순서·기간이 저장된다 (updateBook 2건)',
+                  str(rb.get('order')) == str(n_before['order']) and str(rb.get('startDate')) == n_before['start']
+                  and str(rn.get('order')) == str(b_before['order']) and str(rn.get('startDate')) == b_before['start'],
+                  f"{rb.get('title')}={rb.get('order')},{rb.get('startDate')} / {rn.get('title')}={rn.get('order')},{rn.get('startDate')}")
+        except Exception as e:
+            check('시트에도 두 책의 순서·기간이 저장된다 (updateBook 2건)', False, e)
+
+        # ⬇️를 한 번 더 눌러 제자리로 되돌리기
+        page.click('#reorderList .book-item:nth-child(1) [data-move="down"]')
+        page.wait_for_timeout(600)
+        check('한 번 더 누르면 제자리로 돌아온다', order_titles(2) == before_titles, order_titles(2))
+
+        # 마무리: 순서 저장(완료) → 원래 화면으로
+        page.click('#reorderToggle')
+        page.wait_for_timeout(600)
+        check('「✅ 순서 저장(완료)」를 누르면 원래 도서실 화면으로 돌아온다',
+              page.locator('#currentBook').is_visible() and not page.locator('#reorderList').is_visible())
+        check('버튼 이름이 「↕️ 순서 바꾸기」로 돌아온다', '순서 바꾸기' in page.inner_text('#reorderToggle'))
+        check('완료 뒤 「지금 읽는 책」이 다시 불변의 법칙이다', page.inner_text('#currentBook .cb-title').strip() == '불변의 법칙')
+
+        # 새로고침해도 유지되는지 (한 번 더 바꾸고 새로고침)
+        page.click('#reorderToggle')
+        page.wait_for_timeout(400)
+        page.click('#reorderList .book-item:nth-child(1) [data-move="down"]')
+        page.wait_for_timeout(900)
+        page.reload(wait_until='load')
+        page.wait_for_timeout(1500)
+        page.click('.tab-btn[data-tab="books"]')
+        page.wait_for_timeout(500)
+        check('새로고침해도 바꾼 순서가 그대로다',
+              page.inner_text('#currentBook .cb-title').strip() == '시추에이티드',
+              page.inner_text('#currentBook .cb-title'))
+        check('새로고침 뒤에도 「지금 읽는 책」이 오늘 날짜로 올바르게 표시된다',
+              '마치는 날까지' in page.inner_text('#currentBook'), page.inner_text('#currentBook .cb-period'))
+        check('새로고침 뒤 「이어서 읽을 책」 1번은 불변의 법칙이다',
+              page.inner_text('#bookList .book-item:nth-child(1) .book-title').strip() == '불변의 법칙',
+              page.inner_text('#bookList .book-item:nth-child(1) .book-title'))
+        shot(page, '14-순서바꾼뒤')
+
+        # 원래대로 되돌려 두기 (다음 검사에 영향 없게)
+        page.evaluate("window.__unnies.setReorderMode(false)")
+        page.wait_for_timeout(300)
+
         # 16) 콘솔 오류
         check('브라우저 콘솔 오류 0건 (우리 코드 기준)', len(console_errors) == 0, console_errors[:3])
         check('자바스크립트 예외 0건', len(page_errors) == 0, page_errors[:3])
@@ -329,6 +446,46 @@ try:
         p2.click('.tab-btn[data-tab="books"]')
         p2.wait_for_timeout(400)
         p2.screenshot(path=os.path.join(OUT, '12-데스크톱-도서실.png'))
+
+        # 18) 순번·날짜가 없는 책도 안전하게 움직이는지 (별도 기기 상태에서)
+        ctx3 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
+                                   locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
+        p3 = ctx3.new_page()
+        err3 = []
+        p3.on('pageerror', lambda e: err3.append(str(e)))
+        p3.goto(BASE + '/index.html', wait_until='load')
+        p3.wait_for_timeout(600)
+        if p3.locator('#nameGate').is_visible():
+            p3.fill('#gateName', '순희'); p3.click('#gateGo'); p3.wait_for_timeout(400)
+        p3.click('.tab-btn[data-tab="books"]')
+        p3.wait_for_timeout(400)
+        p3.evaluate("""(() => {
+            const st = window.__unnies.state;
+            st.books.push({ id: 'bx_nodate', title: '날짜 없는 시험책', author: '', status: '시작 전', startDate: '', endDate: '' });
+            window.__unnies.setReorderMode(true);
+        })()""")
+        p3.wait_for_timeout(400)
+        titles3 = p3.evaluate("""Array.from(document.querySelectorAll('#reorderList .book-item')).map(it => it.querySelector('.book-title').textContent.trim())""")
+        idx3 = titles3.index('날짜 없는 시험책') if '날짜 없는 시험책' in titles3 else -1
+        check('순번·날짜가 없는 책도 목록에 나온다', idx3 >= 0, f'{idx3 + 1}번째 / {len(titles3)}권')
+        if 0 <= idx3 < len(titles3) - 1:
+            p3.click(f'#reorderList .book-item:nth-child({idx3 + 1}) [data-move="down"]')
+            p3.wait_for_timeout(500)
+            titles4 = p3.evaluate("""Array.from(document.querySelectorAll('#reorderList .book-item')).map(it => it.querySelector('.book-title').textContent.trim())""")
+            check('순번·날짜가 없어도 ⬇️로 이웃 책과 자리가 바뀐다',
+                  titles4.index('날짜 없는 시험책') == idx3 + 1, f'{idx3 + 1} → {titles4.index("날짜 없는 시험책") + 1}')
+        else:
+            check('순번·날짜가 없어도 ⬇️로 이웃 책과 자리가 바뀐다', False, '맨 아래라 이동할 수 없음')
+        keep3 = p3.evaluate("""(() => {
+            const s = window.__unnies.state.books;
+            const n = s.find(x => x.id === 'bx_nodate');
+            const o = s.find(x => x.id === 'b00');
+            return { n: [n.startDate || '', n.endDate || ''], o: [o.startDate || '', o.endDate || ''] };
+        })()""")
+        check('날짜가 없는 책을 옮겨도 다른 책의 읽는 기간은 그대로다',
+              keep3['o'] == ['2026-11-21', '2026-12-04'] and keep3['n'] == ['', ''], keep3)
+        check('순번·날짜가 없는 책을 옮겨도 자바스크립트 예외가 없다', len(err3) == 0, err3[:2])
+        ctx3.close()
 
         browser.close()
 finally:

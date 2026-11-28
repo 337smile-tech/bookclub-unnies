@@ -63,11 +63,21 @@
     <article class="card current-book" id="currentBook"></article>
 
     <div class="block-head">
-      <h2 class="section-title">📚 이어서 읽을 책</h2>
-      <button id="openBookForm" class="btn btn-accent btn-sm" type="button">+ 새 책 추가</button>
+      <h2 class="section-title" id="booksListTitle">📚 이어서 읽을 책</h2>
+      <div class="block-head-actions">
+        <button id="reorderToggle" class="btn btn-ghost btn-sm" type="button" aria-pressed="false">↕️ 순서 바꾸기</button>
+        <button id="openBookForm" class="btn btn-accent btn-sm" type="button">+ 새 책 추가</button>
+      </div>
     </div>
+
+    <p class="reorder-note" id="reorderNote" hidden>
+      <b>⬆️ 위로</b> · <b>⬇️ 아래로</b>를 눌러 책 순서를 바꿔 보세요.<br />
+      바꾸는 대로 바로 저장돼요. 다 바꾸셨으면 <b>✅ 순서 저장(완료)</b>를 눌러 주세요.
+    </p>
+
+    <div id="reorderList" class="book-list reorder-list" hidden></div>
     <div id="bookList" class="book-list"></div>
-    <p class="foot-note">책을 눌러도 펼쳐져요. 잘못 고치셨을 땐 확인창이 한 번 더 물어봐요.</p>
+    <p class="foot-note" id="listNote">책을 눌러도 펼쳐져요. 잘못 고치셨을 땐 확인창이 한 번 더 물어봐요.</p>
   </section>
 
   <!-- ───────────── 3. 지난 이야기 ───────────── -->
