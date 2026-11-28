@@ -1540,6 +1540,8 @@ html[data-font="large"] .tab-label { font-size: 0.68rem; }
   .tab-label { font-size: 0.85rem; }
   html[data-font="large"] .tab-label { font-size: 0.8rem; }
   .photo-grid { grid-template-columns: repeat(3, 1fr); }
+  .photo-grid-single { grid-template-columns: 1fr; }
+  .photo-grid-single .photo-frame { aspect-ratio: 16 / 9; }
 }
 
 @media (prefers-reduced-motion: reduce) {
