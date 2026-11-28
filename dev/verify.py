@@ -11,6 +11,8 @@
   · 🎬 이번 주 영상(eQj7ClzdQA0) 교체·예전 예시 영상 한 번 갱신
   · ✏️ 영상 링크 수정 — 이번 주 모임·지난 이야기에서 열어 새 링크로 고치면 제목까지 새로,
     데모는 localStorage·시트 모드는 updateVideo 로 저장
+  · 🎥 매주 토요일 Zoom 모임 카드 — 「이번 주 모임」 맨 위에서 바로 입장(회의 818 4887 5113),
+    52px+ 버튼·정확한 초대 주소·가로 넘침 0건
 """
 import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request, struct, zlib
 from datetime import date
@@ -73,6 +75,22 @@ def shot(page, name):
     p = os.path.join(OUT, name + '.png')
     page.screenshot(path=p, full_page=False)
     return p
+
+
+def overflow_report(page, selector='#tab-meeting'):
+    """화면 안에 다 들어가는지 — 문서 폭과 넘친 요소를 센다."""
+    return page.evaluate("""(sel) => {
+        const vw = window.innerWidth;
+        const bad = [];
+        document.querySelectorAll(sel + ' *').forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && (r.right > vw + 1 || r.left < -1)) {
+            bad.push((el.id ? '#' + el.id : el.tagName.toLowerCase()) + '.' + String(el.className || ''));
+          }
+        });
+        return {vw: vw, pageW: document.documentElement.scrollWidth,
+                count: bad.length, items: bad.slice(0, 6)};
+    }""", selector)
 
 
 def make_test_photo(path, w=1280, h=960):
@@ -155,6 +173,38 @@ try:
         check('「이번 주 영상 올리기」 큰 버튼이 있다', page.locator('#openVideoForm').is_visible())
         btn_h = page.evaluate("document.querySelector('#openVideoForm').getBoundingClientRect().height")
         check('올리기 버튼이 크다 (높이 56px 이상)', btn_h >= 56, f'{btn_h:.0f}px')
+
+        # 2a) 🎥 매주 토요일 Zoom 모임 — 「이번 주 모임」 맨 위에서 바로 입장
+        ZOOM_URL = ('https://us06web.zoom.us/j/81848875113'
+                    '?pwd=GZ1KmZv9h9StpXBhlo2aa0xX0vmqOp.1')
+        zoom_txt = page.inner_text('#zoomCard')
+        check('「이번 주 모임」 맨 위에 매주 토요일 Zoom 안내 카드가 있다',
+              page.locator('#zoomCard').is_visible() and '매주 토요일' in zoom_txt, zoom_txt[:80])
+        zbox = page.locator('#zoomCard').bounding_box()
+        vbox = page.locator('#videoCard').bounding_box()
+        check('Zoom 안내가 세바시 영상 카드보다 위에 있다 (제목 바로 아래)',
+              zbox['y'] < vbox['y'], f"zoom y={zbox['y']:.0f} / video y={vbox['y']:.0f}")
+        check('매주 토요일 시간(오전 5:50 ~ 8:00)이 적혀 있다',
+              '5:50' in zoom_txt and '8:00' in zoom_txt, zoom_txt[:80])
+        check('「Zoom 모임 바로 들어가기」 버튼이 있다', page.locator('#zoomJoin').is_visible())
+        check('「Zoom 모임 바로 들어가기」 이름이 맞다', 'Zoom 모임 바로 들어가기' in page.inner_text('#zoomJoin'),
+              page.inner_text('#zoomJoin'))
+        join_href = page.get_attribute('#zoomJoin', 'href')
+        check('Zoom 입장 버튼 href 가 초대 주소와 정확히 같다', join_href == ZOOM_URL, join_href)
+        check('Zoom 링크는 새 창으로 연다 (target=_blank · rel=noopener noreferrer)',
+              page.get_attribute('#zoomJoin', 'target') == '_blank'
+              and 'noopener' in (page.get_attribute('#zoomJoin', 'rel') or '')
+              and 'noreferrer' in (page.get_attribute('#zoomJoin', 'rel') or ''),
+              f"target={page.get_attribute('#zoomJoin', 'target')} rel={page.get_attribute('#zoomJoin', 'rel')}")
+        join_h = page.evaluate("document.querySelector('#zoomJoin').getBoundingClientRect().height")
+        check('Zoom 입장 버튼 높이 52px 이상 (설계 56px+)', join_h >= 52, f'{join_h:.0f}px')
+        join_w = page.evaluate("document.querySelector('#zoomJoin').getBoundingClientRect().width")
+        check('Zoom 입장 버튼이 카드 폭을 꽉 채운다 (누르기 쉽게)', join_w >= 300, f'{join_w:.0f}px')
+        check('회의 ID 818 4887 5113 이 작게 적혀 있다', '818 4887 5113' in zoom_txt, zoom_txt[:120])
+        check('Zoom 버튼 글씨가 잘리지 않는다', page.evaluate(
+              "document.querySelector('#zoomJoin').scrollWidth <= document.querySelector('#zoomJoin').clientWidth + 1"))
+        ov = overflow_report(page)
+        check('이번 주 모임 화면 가로 넘침 0건', ov['count'] == 0 and ov['pageW'] <= ov['vw'], ov)
         shot(page, '02-이번주모임')
 
         # 2b) 이번 주 영상이 새 영상(eQj7ClzdQA0)으로 바뀌었는지 + 「링크 수정」 버튼
@@ -182,6 +232,11 @@ try:
         page.wait_for_timeout(300)
         fs2 = page.evaluate("getComputedStyle(document.body).fontSize")
         check('가+ 크게 보기 → 글씨가 22px로 커진다', float(fs2.replace('px', '')) >= 22, fs2)
+        ov_big = overflow_report(page)
+        check('가+ 큰 글씨에서도 이번 주 모임 화면 가로 넘침 0건',
+              ov_big['count'] == 0 and ov_big['pageW'] <= ov_big['vw'], ov_big)
+        check('가+ 큰 글씨에서도 Zoom 버튼 글씨가 잘리지 않는다', page.evaluate(
+              "document.querySelector('#zoomJoin').scrollWidth <= document.querySelector('#zoomJoin').clientWidth + 1"))
         shot(page, '03-큰글씨')
         page.click('#fontToggle')
         page.wait_for_timeout(200)

@@ -368,6 +368,61 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   50% { box-shadow: 0 0 0 8px rgba(166, 75, 42, 0.10); }
 }
 
+/* ───────── 매주 토요일 Zoom 모임 카드 ───────── */
+.zoom-card {
+  background: #F8F1E7;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: none;
+  padding: 20px 18px 16px;
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.zoom-eyebrow {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+
+.zoom-time {
+  font-size: 1.22rem;
+  font-weight: 800;
+  color: var(--brown);
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  margin-bottom: 6px;
+}
+
+.zoom-sub {
+  font-size: 0.92rem;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+.zoom-btn {
+  min-height: 58px;
+  background: var(--brown);
+  color: #FBF7F1;
+  border: 1px solid var(--brown);
+  border-radius: 14px;
+  font-size: 1.06rem;
+  letter-spacing: 0.02em;
+}
+
+.zoom-btn:hover { background: #2B1F20; border-color: #2B1F20; }
+
+.zoom-id {
+  font-size: 0.82rem;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  margin-top: 12px;
+}
+
+.zoom-id b { font-weight: 700; color: var(--brown); }
+
 /* ───────── 영상 카드 ───────── */
 .video-card { padding: 16px 14px 18px; }
 
