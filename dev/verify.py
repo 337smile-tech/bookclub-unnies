@@ -7,7 +7,7 @@
   · 도서실 책마다 표지 + '교보문고에서 보기' 링크
   · ↕️ 순서 바꾸기 — ⬆️/⬇️로 이웃한 책과 순서·기간이 맞바뀌고 새로고침해도 유지
   · 📚 내가 다 읽은 책장 — '다 읽었어요'를 누르면 표지가 원목 선반으로 날아가 꽂힌다
-  · 📸 우리 앨범 — 사진 올리기(42,000자 이하 자동 축소)·카드·크게 보기·삭제·새로고침 유지
+  · 📸 우리 앨범 — 카드엔 사진+날짜만, 오늘 빈 자리를 누르면 창 없이 바로 사진이 들어간다(42,000자 이하 축소)·크게 보기·삭제·새로고침 유지
 """
 import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse, urllib.request, struct, zlib
 from datetime import date
@@ -37,6 +37,23 @@ mock = subprocess.Popen(
 time.sleep(1.2)
 
 from playwright.sync_api import sync_playwright
+
+
+def launch_browser(pw):
+    """이 컴퓨터의 크로미움으로 띄운다. 기본 설치본이 없으면 다른 크로미움을 찾아 쓴다."""
+    forced = os.environ.get('UNNIES_CHROMIUM')
+    if forced:
+        return pw.chromium.launch(executable_path=forced)
+    try:
+        return pw.chromium.launch()
+    except Exception:
+        for alt in [
+            '/workspace/.cache/puppeteer/chrome-headless-shell/linux-158.0.8127.88/chrome-headless-shell-linux64/chrome-headless-shell',
+            '/workspace/.cache/puppeteer/chrome/linux-158.0.8127.88/chrome-linux64/chrome',
+        ]:
+            if os.path.exists(alt):
+                return pw.chromium.launch(executable_path=alt)
+        raise
 
 console_errors = []
 third_party_errors = []
@@ -87,7 +104,7 @@ kb_search = 'https://search.kyobobook.co.kr/search?keyword=' + urllib.parse.quot
 
 try:
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = launch_browser(pw)
         ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   is_mobile=True, has_touch=True, locale='ko-KR',
                                   timezone_id='Asia/Seoul', service_workers='block')
@@ -744,7 +761,7 @@ try:
         check('시드 갱신·새로고침에서 자바스크립트 예외가 없다', len(err6) == 0, err6[:2])
         ctx6.close()
 
-        # 22) 📸 우리 앨범 — 사진 올리기 · 카드 · 크게 보기 · 삭제 · 새로고침 유지
+        # 22) 📸 우리 앨범 — 오늘 빈 자리 · 바로 사진 넣기 · 사진+날짜만 · 크게 보기 · 삭제 · 새로고침 유지
         ctx7 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
                                    locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
         p7 = ctx7.new_page()
@@ -808,64 +825,99 @@ try:
         check('우리 앨범 탭 상단에 「+ 오늘 인증샷 올리기」 버튼이 있다', p7.locator('#openPhotoForm').is_visible())
         add_h = p7.evaluate("document.querySelector('#openPhotoForm').getBoundingClientRect().height")
         check('인증샷 올리기 버튼이 크다 (높이 56px 이상)', add_h >= 56, f'{add_h:.0f}px')
-        check('처음 열어도 예시 인증샷 2장이 보인다', p7.locator('.photo-card').count() == 2,
-              p7.locator('.photo-card').count())
 
-        cards = p7.evaluate("""Array.from(document.querySelectorAll('.photo-card')).map(c => ({
-            date: (c.querySelector('.photo-date') || {}).textContent || '',
-            caption: (c.querySelector('.photo-caption') || {}).textContent || '',
-            by: (c.querySelector('.photo-by') || {}).textContent || '',
-            imgW: c.querySelector('img') ? c.querySelector('img').naturalWidth : 0,
-            imgH: c.querySelector('img') ? c.querySelector('img').naturalHeight : 0}))""")
-        check('카드에 날짜·한 줄 메모·올린 사람이 함께 보인다',
-              all(c['date'] and c['caption'] and c['by'] for c in cards), cards)
-        check('최신 모임 날짜가 맨 앞에 온다 (11월 21일 (토))', cards[0]['date'] == '11월 21일 (토)', cards[0]['date'])
-        check('예시 인증샷 그림이 실제로 그려진다',
-              all(c['imgW'] > 100 and c['imgH'] > 100 for c in cards), [(c['imgW'], c['imgH']) for c in cards])
+        grid_txt = p7.inner_text('#photoGrid')
+        check('예시 인증샷(11월 21일·11월 14일)이 없다',
+              '11월 21일' not in grid_txt and '11월 14일' not in grid_txt, grid_txt)
+        check('앨범에 미리 들어 있는 사진이 없다 (0장)',
+              p7.evaluate('window.__unnies.photos.length') == 0,
+              p7.evaluate('window.__unnies.photos.length'))
+        check('오늘 날짜의 빈 자리 1개만 보인다',
+              p7.locator('.photo-card').count() == 1 and p7.locator('.photo-card-empty').count() == 1,
+              f"카드 {p7.locator('.photo-card').count()} / 빈 자리 {p7.locator('.photo-card-empty').count()}")
+        today_card = p7.locator('.photo-card-empty')
+        check('빈 자리의 날짜가 오늘(11월 28일 (토))이다',
+              today_card.locator('.photo-date').inner_text().strip() == '11월 28일 (토)',
+              today_card.locator('.photo-date').inner_text())
+        check('빈 자리에 「+ 사진 추가」 안내가 있다',
+              '사진 추가' in today_card.inner_text(), today_card.inner_text())
+        check('빈 자리는 카드 전체가 누를 수 있는 버튼이다',
+              p7.evaluate("document.querySelector('.photo-card-empty .photo-open').tagName") == 'BUTTON')
+        check('카드에 한 줄 메모·올린 사람 자리가 없다',
+              p7.locator('.photo-caption').count() == 0 and p7.locator('.photo-by').count() == 0)
+        check('오늘 자리 카드가 가로로 넘치지 않는다',
+              p7.evaluate("document.querySelector('.photo-card-empty').getBoundingClientRect().right") <= 390)
         shot(p7, '14-우리앨범')
 
         make_test_photo(TEST_PHOTO)
         p7.click('#openPhotoForm')
         p7.wait_for_timeout(400)
-        check('올리기 창에 사진 고르기·모임 날짜·한 줄 메모·올린 사람이 있다',
-              p7.locator('#photoFile').count() == 1 and p7.locator('#pDate').is_visible()
-              and p7.locator('#pCaption').is_visible() and p7.locator('#pUploader').is_visible())
+        check('올리기 창에는 사진 고르기와 모임 날짜만 있다',
+              p7.locator('#photoFile').count() == 1 and p7.locator('#pDate').is_visible())
+        check('올리기 창에 한 줄 메모·올린 사람 입력칸이 없다',
+              p7.locator('#pCaption').count() == 0 and p7.locator('#pUploader').count() == 0)
         check('모임 날짜 기본값이 오늘이다', p7.input_value('#pDate') == TODAY, p7.input_value('#pDate'))
-        check('올린 사람에 내 이름이 채워진다', p7.input_value('#pUploader') == '순희', p7.input_value('#pUploader'))
+        p7.fill('#pDate', '2026-11-27')
         p7.set_input_files('#photoFile', TEST_PHOTO)
         p7.wait_for_selector('#photoSize[data-state="ok"]', timeout=25000)
         info = p7.evaluate('window.__unnies.lastPhoto')
-        check('고른 사진이 바로 미리보기로 뜹니다',
+        check('고른 사진이 바로 미리보기로 뜬다',
               p7.evaluate("(() => { const i = document.getElementById('photoPreview'); return i.naturalWidth > 0 && !document.getElementById('photoPreviewWrap').hidden; })()"),
               p7.inner_text('#photoSize'))
         check('사진을 긴 변 720px 이하로 줄인다', info['side'] <= 720, f"{info['width']}×{info['height']}")
         check('사진이 42,000자 이하로 줄어든다', info['chars'] <= 42000, f"{info['chars']:,}자")
         check('줄인 사진이 JPEG(base64)다', info['url'].startswith('data:image/jpeg;base64,'), info['url'][:30])
         shot(p7, '21-인증샷-올리기')
-
-        p7.fill('#pCaption', '오늘 모임 한 줄 소감 — 앨범 시험')
         p7.click('#photoSubmit')
         p7.wait_for_timeout(1000)
-        check('올리면 앨범에 바로 3장이 된다', p7.locator('.photo-card').count() == 3,
-              p7.locator('.photo-card').count())
-        top = p7.evaluate("""(() => {
-            const c = document.querySelector('.photo-card');
-            return {date: (c.querySelector('.photo-date') || {}).textContent || '',
-                    caption: (c.querySelector('.photo-caption') || {}).textContent || '',
-                    by: (c.querySelector('.photo-by') || {}).textContent || ''};
-        })()""")
-        check('방금 올린 사진이 맨 앞에 온다', '앨범 시험' in top['caption'], top)
-        check('올린 사진의 날짜가 「11월 28일 (토)」로 보인다', top['date'] == '11월 28일 (토)', top['date'])
-        check('올린 사람이 그대로 보인다', '순희' in top['by'], top['by'])
-        longest = p7.evaluate("Math.max.apply(null, window.__unnies.photos.map(p => String(p.photoUrl || '').length))")
-        check('앨범에 저장된 사진도 모두 42,000자 이하', longest <= 42000, f'{longest:,}자')
+        check('올리면 앨범에 사진이 1장 생긴다',
+              p7.locator('.photo-card:not(.photo-card-empty)').count() == 1,
+              p7.locator('.photo-card:not(.photo-card-empty)').count())
+        check('올린 사진의 날짜가 「11월 27일 (금)」로 보인다',
+              p7.locator('.photo-card:not(.photo-card-empty) .photo-date').first.inner_text().strip() == '11월 27일 (금)',
+              p7.locator('.photo-card:not(.photo-card-empty) .photo-date').first.inner_text())
+        check('카드에는 날짜만 있고 메모·올린 사람은 안 보인다',
+              p7.evaluate("""(() => {
+                  const c = document.querySelector('.photo-card:not(.photo-card-empty)');
+                  return c.querySelectorAll('.photo-caption, .photo-by').length === 0
+                      && c.innerText.trim() === '11월 27일 (금)';
+              })()"""),
+              p7.evaluate("document.querySelector('.photo-card:not(.photo-card-empty)').innerText"))
+        check('다른 날 사진을 올려도 오늘 빈 자리는 그대로 있다',
+              p7.locator('.photo-card-empty').count() == 1)
+
+        # 오늘 빈 자리를 눌러 창 없이 바로 사진 넣기
+        with p7.expect_file_chooser(timeout=8000) as fc:
+            p7.click('#photoGrid .photo-open-empty')
+        check('빈 자리를 누르면 사진첩(파일 고르기)이 바로 열린다', True, fc.value is not None)
+        fc.value.set_files(TEST_PHOTO)
+        p7.wait_for_function('window.__unnies.photos.length === 2', timeout=25000)
+        p7.wait_for_timeout(700)
+        check('고른 사진이 오늘 날짜로 바로 들어간다',
+              p7.locator('.photo-card:not(.photo-card-empty)').count() == 2,
+              p7.locator('.photo-card:not(.photo-card-empty)').count())
+        check('사진이 들어가면 오늘 빈 자리는 사라진다', p7.locator('.photo-card-empty').count() == 0)
+        top_date = p7.evaluate("document.querySelector('.photo-card .photo-date').textContent.trim()")
+        check('맨 앞 카드가 오늘 날짜(11월 28일 (토))다', top_date == '11월 28일 (토)', top_date)
+        rows7 = p7.evaluate("window.__unnies.photos.map(p => ({date: p.date, caption: p.caption, uploader: p.uploader, len: String(p.photoUrl || '').length}))")
+        quick = [r for r in rows7 if r['date'] == TODAY]
+        check('빈 자리로 넣은 사진은 오늘(2026-11-28) 날짜로 저장된다', len(quick) == 1, rows7)
+        check('빈 자리로 넣은 사진은 메모 없이(빈 값) 저장된다', bool(quick) and quick[0]['caption'] == '',
+              quick[0] if quick else None)
+        check('빈 자리로 넣은 사진도 42,000자 이하로 줄어 저장된다',
+              all(r['len'] <= 42000 for r in rows7), [r['len'] for r in rows7])
+        check('빈 자리로 넣어도 올린 사람 이름은 내부에 남는다',
+              bool(quick) and quick[0]['uploader'] == '순희', quick[0] if quick else None)
+        shot(p7, '22-빈자리로-사진넣기')
 
         p7.reload(wait_until='load')
         p7.wait_for_timeout(1000)
         p7.click('.tab-btn[data-tab="album"]')
         p7.wait_for_timeout(500)
-        check('새로고침해도 올린 사진이 그대로 남는다', p7.locator('.photo-card').count() == 3,
-              p7.locator('.photo-card').count())
+        check('새로고침해도 넣은 사진 2장이 그대로 남는다',
+              p7.locator('.photo-card:not(.photo-card-empty)').count() == 2,
+              p7.locator('.photo-card:not(.photo-card-empty)').count())
+        check('새로고침해도 오늘 빈 자리가 다시 생기지 않는다', p7.locator('.photo-card-empty').count() == 0)
 
         p7.locator('.photo-open').first.click()
         p7.wait_for_timeout(700)
@@ -877,12 +929,13 @@ try:
             const d = document.getElementById('lightboxDelete').getBoundingClientRect();
             return {w: img.naturalWidth, h: img.naturalHeight, boxH: Math.round(r.height),
                     closeH: Math.round(c.height), delH: Math.round(d.height),
-                    info: document.querySelector('.lightbox-info').textContent};
+                    info: document.querySelector('.lightbox-info').innerText.trim(),
+                    extra: document.querySelectorAll('#lightboxCaption, #lightboxBy').length};
         })()""")
         check('크게 보기 사진이 화면에 크게 그려진다',
               lb['w'] > 100 and lb['boxH'] >= 240, f"{lb['w']}×{lb['h']} / {lb['boxH']}px")
-        check('크게 보기에 날짜·한 줄 메모·올린 사람이 보인다',
-              '11월 28일 (토)' in lb['info'] and '앨범 시험' in lb['info'] and '순희' in lb['info'], lb['info'][:80])
+        check('크게 보기에는 날짜만 보인다', lb['info'] == '11월 28일 (토)', lb['info'])
+        check('크게 보기에 한 줄 메모·올린 사람 자리가 없다', lb['extra'] == 0, lb['extra'])
         check('크게 보기의 닫기·삭제 버튼이 크다 (높이 52px 이상)',
               lb['closeH'] >= 52 and lb['delH'] >= 52, f"{lb['closeH']}px / {lb['delH']}px")
         shot(p7, '15-우리앨범-크게보기')
@@ -898,38 +951,42 @@ try:
         check('삭제는 한 번 더 확인한다', p7.locator('#confirmModal').is_visible())
         p7.click('#confirmYes')
         p7.wait_for_timeout(800)
-        check('지우면 앨범에서 바로 사라진다', p7.locator('.photo-card').count() == 2,
-              p7.locator('.photo-card').count())
+        check('지우면 앨범에서 바로 사라진다',
+              p7.locator('.photo-card:not(.photo-card-empty)').count() == 1,
+              p7.locator('.photo-card:not(.photo-card-empty)').count())
+        check('오늘 사진을 지우면 오늘 빈 자리가 다시 나온다', p7.locator('.photo-card-empty').count() == 1)
         check('삭제한 뒤 크게 보기도 닫힌다', not p7.locator('#lightbox').is_visible())
         p7.reload(wait_until='load')
         p7.wait_for_timeout(1000)
         p7.click('.tab-btn[data-tab="album"]')
         p7.wait_for_timeout(500)
-        check('새로고침해도 지운 사진은 돌아오지 않는다', p7.locator('.photo-card').count() == 2,
-              p7.locator('.photo-card').count())
+        check('새로고침해도 지운 사진은 돌아오지 않는다',
+              p7.locator('.photo-card:not(.photo-card-empty)').count() == 1
+              and p7.locator('.photo-card-empty').count() == 1,
+              [p7.locator('.photo-card:not(.photo-card-empty)').count(), p7.locator('.photo-card-empty').count()])
 
-        # 시트 연결 모드에서도 올리기·지우기가 시트(모의 서버)에 저장되는지
+        # 시트 연결 모드에서도 빈 자리로 넣기·지우기가 시트(모의 서버)에 저장되는지
         p7.evaluate(f"localStorage.setItem('unnies_api_v1', 'http://127.0.0.1:{API_PORT}/exec')")
         p7.reload(wait_until='load')
         p7.wait_for_timeout(1800)
         p7.click('.tab-btn[data-tab="album"]')
         p7.wait_for_timeout(500)
         check('시트 연결 모드에서도 앨범이 열린다',
-              p7.inner_text('#syncChip') == '시트 연결됨' and p7.locator('.photo-card').count() == 2,
+              p7.inner_text('#syncChip') == '시트 연결됨'
+              and p7.locator('.photo-card:not(.photo-card-empty)').count() == 1,
               p7.inner_text('#syncChip'))
-        p7.click('#openPhotoForm')
-        p7.wait_for_timeout(400)
-        p7.set_input_files('#photoFile', TEST_PHOTO)
-        p7.wait_for_selector('#photoSize[data-state="ok"]', timeout=25000)
-        p7.fill('#pCaption', '시트에 저장되는 인증샷')
-        p7.click('#photoSubmit')
-        p7.wait_for_timeout(1500)
+        with p7.expect_file_chooser(timeout=8000) as fc2:
+            p7.click('#photoGrid .photo-open-empty')
+        fc2.value.set_files(TEST_PHOTO)
+        p7.wait_for_function('window.__unnies.photos.length === 2', timeout=25000)
+        p7.wait_for_timeout(1800)
         try:
             remote = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{API_PORT}/exec', timeout=5).read().decode('utf-8'))
             rp = remote.get('photos') or []
             check('시트(모의 서버)에 addPhoto로 사진이 저장된다',
-                  len(rp) == 1 and rp[0].get('caption') == '시트에 저장되는 인증샷'
-                  and str(rp[0].get('uploader')) == '순희' and len(str(rp[0].get('photoUrl'))) <= 42000, rp[:1])
+                  len(rp) == 1 and rp[0].get('caption') == '' and str(rp[0].get('uploader')) == '순희'
+                  and str(rp[0].get('date')) == TODAY and len(str(rp[0].get('photoUrl'))) <= 42000,
+                  [{k: (str(v)[:20] if k == 'photoUrl' else v) for k, v in (rp[0] if rp else {}).items()}])
             live_id = rp[0].get('id') if rp else ''
         except Exception as e:
             live_id = ''

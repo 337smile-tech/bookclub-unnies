@@ -108,15 +108,18 @@
 
   <!-- ───────────── 4. 📸 우리 앨범 ───────────── -->
   <section id="tab-album" class="panel" data-panel="album" hidden>
-    <p class="page-kicker">📸 우리 앨범</p>
+    <p class="page-kicker album-kicker">우리 앨범</p>
 
     <button id="openPhotoForm" class="btn btn-primary btn-block btn-xl album-add" type="button">+ 오늘 인증샷 올리기</button>
-    <p class="foot-note album-note">사진을 고르면 알아서 작게 줄여 올라가요.<br />사진을 누르면 크게 볼 수 있어요.</p>
+    <p class="foot-note album-note">사진을 고르면 알아서 작게 줄어들어요. 사진을 누르면 크게 볼 수 있어요.</p>
 
     <div class="block-head album-head">
-      <h2 class="section-title" id="albumTitle">함께한 날들의 인증샷 <span class="album-count" id="photoCount">0장</span></h2>
+      <h2 class="section-title" id="albumTitle">함께한 날들 <span class="album-count" id="photoCount">0장</span></h2>
     </div>
     <div id="photoGrid" class="photo-grid" aria-live="polite"></div>
+
+    <!-- 앨범의 빈 자리에서 바로 사진을 고를 때 쓰는 숨은 입력 (창 없이 한 번에) -->
+    <input id="quickPhotoFile" type="file" accept="image/*" hidden tabindex="-1" aria-hidden="true" />
   </section>
 
 </main>
@@ -240,12 +243,11 @@
 <!-- 인증샷 올리기 -->
 <div id="photoModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="photoModalTitle">
   <div class="modal-box">
-    <h2 class="modal-title" id="photoModalTitle">📸 오늘 인증샷 올리기</h2>
-    <p class="modal-sub">사진을 고르면 이 앱이 알아서 작게 줄여요. 그대로 올리시면 됩니다.</p>
+    <h2 class="modal-title" id="photoModalTitle">오늘 인증샷 올리기</h2>
+    <p class="modal-sub">사진을 고르면 알아서 작게 줄여 드려요.</p>
     <form id="photoForm">
       <label class="field-label" for="photoFile">사진 고르기</label>
       <div class="photo-pick">
-        <span class="photo-pick-icon" aria-hidden="true">📷</span>
         <span class="photo-pick-text" id="photoPickText">사진첩에서 사진 고르기</span>
         <input id="photoFile" class="photo-file-input" type="file" accept="image/*" aria-label="사진 고르기" />
       </div>
@@ -257,18 +259,6 @@
 
       <label class="field-label" for="pDate">모임 날짜</label>
       <input id="pDate" type="date" />
-
-      <label class="field-label" for="pCaption">한 줄 메모 <span class="opt">(안 쓰셔도 돼요)</span></label>
-      <div class="input-with-mic">
-        <input id="pCaption" type="text" placeholder="오늘 모임 한 줄 소감이나 기념 메모" />
-        <button class="mic-btn" type="button" data-mic="pCaption" aria-label="말로 적기">🎤</button>
-      </div>
-
-      <label class="field-label" for="pUploader">올린 사람</label>
-      <div class="input-with-mic">
-        <input id="pUploader" type="text" placeholder="이름" />
-        <button class="mic-btn" type="button" data-mic="pUploader" aria-label="말로 적기">🎤</button>
-      </div>
 
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost btn-lg" data-close="photoModal">그만두기</button>
@@ -290,8 +280,6 @@
     </figure>
     <div class="lightbox-info">
       <p class="lb-date" id="lightboxDate"></p>
-      <p class="lb-caption" id="lightboxCaption"></p>
-      <p class="lb-by" id="lightboxBy"></p>
     </div>
     <button type="button" class="btn btn-primary lb-btn" id="lightboxClose" data-close="lightbox">닫기</button>
   </div>

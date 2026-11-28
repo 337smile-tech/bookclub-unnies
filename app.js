@@ -109,75 +109,15 @@
     photos: []
   };
 
-  /* ---------- 📸 우리 앨범 예시 인증샷 ----------
-     실제 사진 없이도 앨범 느낌을 바로 알 수 있게, 앱에 들어 있는 따뜻한 그림 두 장.
-     (실제 사진을 올리면 같이 섞여 보이고, 지우면 그대로 사라집니다) */
-  function svgPhoto(inner) {
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720" width="720" height="720">' + inner + '</svg>'
-    );
+  /* ---------- 📸 우리 앨범 ----------
+     예시 사진은 두지 않습니다. 앨범을 열면 오늘 날짜의 빈 자리 하나가 보이고,
+     그 자리를 누르면 바로 사진을 골라 그 날짜로 넣을 수 있어요. */
+
+  /* 예전 판(unnies-v4)에 들어 있던 예시 인증샷 — 저장된 기기에서 한 번 지운다 */
+  const DEMO_PHOTO_IDS = { ph_sample_01: true, ph_sample_02: true };
+  function dropDemoPhotos(list) {
+    return (list || []).filter(p => p && !DEMO_PHOTO_IDS[p.id]);
   }
-
-  const PHOTO_ART_TABLE = svgPhoto(
-    '<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#FFF8EE"/><stop offset="1" stop-color="#F5DEC4"/></linearGradient></defs>' +
-    '<rect width="720" height="720" fill="url(#bg)"/>' +
-    '<circle cx="592" cy="130" r="116" fill="#FFE3A9" opacity="0.32"/>' +
-    '<circle cx="592" cy="130" r="74" fill="#FFD98A" opacity="0.85"/>' +
-    '<rect x="64" y="88" width="216" height="252" rx="14" fill="#FFFDF8" stroke="#E4C8A8" stroke-width="8"/>' +
-    '<line x1="172" y1="88" x2="172" y2="340" stroke="#E4C8A8" stroke-width="8"/>' +
-    '<line x1="64" y1="214" x2="280" y2="214" stroke="#E4C8A8" stroke-width="8"/>' +
-    '<rect x="0" y="512" width="720" height="32" fill="#D3A075"/>' +
-    '<rect x="0" y="544" width="720" height="176" fill="#B98055"/>' +
-    '<rect x="0" y="544" width="720" height="12" fill="#CB9466" opacity="0.75"/>' +
-    '<rect x="86" y="462" width="258" height="42" rx="9" fill="#A64B2A"/>' +
-    '<rect x="102" y="422" width="230" height="42" rx="9" fill="#1F6B4A"/>' +
-    '<rect x="120" y="382" width="202" height="42" rx="9" fill="#3D2C2E"/>' +
-    '<rect x="140" y="395" width="78" height="8" rx="4" fill="#F6E4D8" opacity="0.85"/>' +
-    '<path d="M450 450 h132 a12 12 0 0 1 12 12 v38 a48 48 0 0 1 -48 48 h-60 a48 48 0 0 1 -48 -48 v-38 a12 12 0 0 1 12 -12 z" fill="#FFFDF8" stroke="#C9986F" stroke-width="8"/>' +
-    '<path d="M594 468 q38 8 38 32 q0 26 -38 32" fill="none" stroke="#C9986F" stroke-width="9" stroke-linecap="round"/>' +
-    '<path d="M494 422 q16 -20 0 -40" fill="none" stroke="#E0C4A6" stroke-width="8" stroke-linecap="round"/>' +
-    '<path d="M528 426 q18 -22 0 -44" fill="none" stroke="#E0C4A6" stroke-width="8" stroke-linecap="round"/>' +
-    '<g fill="#E79E9E"><circle cx="54" cy="470" r="17"/><circle cx="82" cy="470" r="17"/>' +
-      '<circle cx="68" cy="452" r="17"/><circle cx="54" cy="486" r="17"/><circle cx="82" cy="486" r="17"/></g>' +
-    '<circle cx="68" cy="470" r="9" fill="#F2D08A"/>' +
-    '<path d="M340 216 c-26 -30 -74 -10 -74 26 c0 34 42 56 74 84 c32 -28 74 -50 74 -84 c0 -36 -48 -56 -74 -26 z" fill="#D9705F" opacity="0.9"/>' +
-    '<text x="360" y="646" text-anchor="middle" font-family="sans-serif" font-size="44" font-weight="700" fill="#3D2C2E">삶에반한 언니야들</text>' +
-    '<text x="360" y="692" text-anchor="middle" font-family="sans-serif" font-size="27" fill="#8A6A55">오늘도 함께 읽었어요</text>'
-  );
-
-  const PHOTO_ART_CUPS = svgPhoto(
-    '<defs><linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0" stop-color="#FDF6EC"/><stop offset="1" stop-color="#EDE6D4"/></linearGradient></defs>' +
-    '<rect width="720" height="720" fill="url(#bg2)"/>' +
-    '<circle cx="128" cy="128" r="96" fill="#FFE0B2" opacity="0.55"/>' +
-    '<circle cx="360" cy="372" r="196" fill="#FFFDF8" opacity="0.9"/>' +
-    '<circle cx="360" cy="372" r="196" fill="none" stroke="#DCC7A8" stroke-width="9" stroke-dasharray="14 12"/>' +
-    '<g fill="#FFFDF8" stroke="#C9986F" stroke-width="8">' +
-      '<path d="M132 316 h112 a12 12 0 0 1 12 12 v30 a44 44 0 0 1 -44 44 h-48 a44 44 0 0 1 -44 -44 v-30 a12 12 0 0 1 12 -12 z"/>' +
-      '<path d="M476 316 h112 a12 12 0 0 1 12 12 v30 a44 44 0 0 1 -44 44 h-48 a44 44 0 0 1 -44 -44 v-30 a12 12 0 0 1 12 -12 z"/>' +
-      '<path d="M132 476 h112 a12 12 0 0 1 12 12 v30 a44 44 0 0 1 -44 44 h-48 a44 44 0 0 1 -44 -44 v-30 a12 12 0 0 1 12 -12 z"/>' +
-      '<path d="M476 476 h112 a12 12 0 0 1 12 12 v30 a44 44 0 0 1 -44 44 h-48 a44 44 0 0 1 -44 -44 v-30 a12 12 0 0 1 12 -12 z"/>' +
-    '</g>' +
-    '<g fill="#A64B2A" opacity="0.18">' +
-      '<path d="M150 316 h72 v26 a36 36 0 0 1 -36 36 h0 a36 36 0 0 1 -36 -36 z"/>' +
-      '<path d="M494 476 h72 v26 a36 36 0 0 1 -36 36 h0 a36 36 0 0 1 -36 -36 z"/>' +
-    '</g>' +
-    '<path d="M360 296 c-18 -22 -52 -8 -52 18 c0 24 30 40 52 60 c22 -20 52 -36 52 -60 c0 -26 -34 -40 -52 -18 z" fill="#D9705F"/>' +
-    '<rect x="316" y="404" width="88" height="14" rx="7" fill="#C9A981"/>' +
-    '<rect x="330" y="418" width="60" height="10" rx="5" fill="#DCC7A8"/>' +
-    '<g fill="#8FB59A"><path d="M92 596 c0 -44 24 -74 24 -74 c0 0 24 30 24 74 c0 22 -12 34 -24 34 c-12 0 -24 -12 -24 -34 z"/></g>' +
-    '<rect x="96" y="622" width="40" height="26" rx="6" fill="#C9986F"/>' +
-    '<text x="360" y="648" text-anchor="middle" font-family="sans-serif" font-size="42" font-weight="700" fill="#3D2C2E">함께라서 좋은 날</text>' +
-    '<text x="360" y="692" text-anchor="middle" font-family="sans-serif" font-size="26" fill="#8A6A55">웃음꽃 피운 우리 모임</text>'
-  );
-
-  const SEED_PHOTOS = [
-    { id: 'ph_sample_01', date: '2026-11-21', caption: '「불변의 법칙」 이야기꽃 피운 날, 다 같이 한 컷!', uploader: '순희', createdAt: '2026-11-21T12:10:00+09:00', photoUrl: PHOTO_ART_TABLE },
-    { id: 'ph_sample_02', date: '2026-11-14', caption: '가을 햇살 좋은 날, 마음에 남은 한 문장 나누기', uploader: 'Star', createdAt: '2026-11-14T12:05:00+09:00', photoUrl: PHOTO_ART_CUPS }
-  ];
-
-  SEED_STATE.photos = SEED_PHOTOS.map(p => ({ ...p }));
 
   /* ---------- 상태 ---------- */
   let seedMigrated = false;
@@ -358,8 +298,7 @@
       videos: saved.videos || [],
       comments: saved.comments || [],
       progress: saved.progress || [],
-      // 예전 기록(앨범 이전)이면 예시 인증샷으로 한 번 채워 준다. 지운 사진은 다시 살리지 않는다.
-      photos: Array.isArray(saved.photos) ? saved.photos : SEED_PHOTOS.map(p => ({ ...p }))
+      photos: Array.isArray(saved.photos) ? dropDemoPhotos(saved.photos) : []
     };
   }
 
@@ -418,7 +357,7 @@
       if (Array.isArray(data.videos) && data.videos.length) state.videos = data.videos;
       if (Array.isArray(data.comments)) state.comments = data.comments;
       if (Array.isArray(data.progress)) state.progress = data.progress;
-      if (Array.isArray(data.photos) && data.photos.length) state.photos = data.photos;
+      if (Array.isArray(data.photos) && data.photos.length) state.photos = dropDemoPhotos(data.photos);
       saveState();
       setSync('online');
       await flushPending(true);
@@ -1268,27 +1207,94 @@
     const list = sortedPhotos();
     const badge = $('#photoCount');
     if (badge) badge.textContent = list.length + '장';
+    host.classList.toggle('photo-grid-single', !list.length);
 
-    if (!list.length) {
-      host.innerHTML = '<div class="empty photo-empty">아직 올린 인증샷이 없어요.<br />위의 <b>+ 오늘 인증샷 올리기</b>를 눌러<br />첫 사진을 올려 주세요.</div>';
-      return;
+    const today = todayStr();
+    const hasToday = list.some(p => String(p.date || '').slice(0, 10) === today);
+
+    let html = '';
+
+    // 오늘 사진이 아직 없으면, 오늘 날짜의 빈 자리를 맨 앞에 하나 보여 준다.
+    // 누르면 사진첩이 바로 열리고, 고른 사진이 그 날짜로 들어간다.
+    if (!hasToday) {
+      const day = fmtDay(today);
+      html += '<article class="photo-card photo-card-empty" data-photo-empty="' + esc(today) + '">' +
+        '<button class="photo-open photo-open-empty" type="button" data-photo-today="' + esc(today) + '"' +
+          ' aria-label="' + esc((day || '오늘') + ' 사진 추가') + '">' +
+          '<span class="photo-frame photo-frame-empty">' +
+            '<span class="photo-empty-text"><span class="photo-add-plus" aria-hidden="true">+</span> 사진 추가</span>' +
+          '</span>' +
+          '<span class="photo-date">' + esc(day) + '</span>' +
+        '</button></article>';
     }
 
-    host.innerHTML = list.map(p => {
+    html += list.map(p => {
       const day = fmtDay(p.date);
-      const label = (day ? day + ' ' : '') + (p.caption || '인증샷');
       return '<article class="photo-card" data-photo-card="' + esc(p.id) + '">' +
-        '<button class="photo-open" type="button" data-photo="' + esc(p.id) + '" aria-label="' + esc(label + ' 크게 보기') + '">' +
+        '<button class="photo-open" type="button" data-photo="' + esc(p.id) + '" aria-label="' + esc((day || '모임') + ' 인증샷 크게 보기') + '">' +
           '<span class="photo-frame"><img src="' + esc(p.photoUrl) + '" alt="' + esc((day || '모임') + ' 인증샷') + '" loading="lazy" /></span>' +
           (day ? '<span class="photo-date">' + esc(day) + '</span>' : '') +
-          (p.caption ? '<span class="photo-caption">' + esc(p.caption) + '</span>' : '') +
-          (p.uploader ? '<span class="photo-by">👤 ' + esc(p.uploader) + '</span>' : '') +
         '</button></article>';
     }).join('');
 
+    if (!html) {
+      html = '<div class="empty photo-empty">아직 올린 인증샷이 없어요.<br />위의 <b>+ 오늘 인증샷 올리기</b>를 눌러<br />첫 사진을 올려 주세요.</div>';
+    }
+    host.innerHTML = html;
+
+    $$('[data-photo-today]', host).forEach(btn => {
+      btn.addEventListener('click', () => startQuickPhoto(btn.dataset.photoToday));
+    });
     $$('[data-photo]', host).forEach(btn => {
       btn.addEventListener('click', () => openLightbox(btn.dataset.photo));
     });
+  }
+
+  /* ---------- 앨범 빈 자리에서 바로 사진 넣기 (창 없이 한 번에) ---------- */
+  let quickPhotoDate = '';   // 지금 넣으려는 날짜
+
+  function startQuickPhoto(dateStr) {
+    quickPhotoDate = String(dateStr || todayStr()).slice(0, 10);
+    const input = $('#quickPhotoFile');
+    if (!input) return;
+    try { input.value = ''; } catch (e) {}
+    try { input.click(); }
+    catch (e) { toast('사진첩을 열지 못했어요. 위의 「+ 오늘 인증샷 올리기」로 올려 주세요.'); }
+  }
+
+  async function onQuickPhotoPicked() {
+    const input = $('#quickPhotoFile');
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const date = quickPhotoDate || todayStr();
+    if (String(file.type || '').indexOf('image/') !== 0) {
+      toast('사진 파일을 골라 주세요.');
+      return;
+    }
+
+    toast('사진을 작게 줄이고 있어요…');
+    try {
+      const out = await compressPhoto(file);
+      lastPhotoInfo = out;
+      const row = {
+        id: newId('ph'),
+        date: date,
+        caption: '',
+        photoUrl: out.url,
+        uploader: me || '',
+        createdAt: new Date().toISOString()
+      };
+      state.photos.push(row);
+      saveState();
+      renderAlbum();
+      toast('📸 ' + (fmtDay(date) || '오늘') + ' 사진을 넣었어요.');
+      push('addPhoto', row);
+    } catch (e) {
+      toast('사진을 넣지 못했어요. 위의 「+ 오늘 인증샷 올리기」로 다시 시도해 주세요.');
+    } finally {
+      try { input.value = ''; } catch (e2) {}
+      quickPhotoDate = '';
+    }
   }
 
   /* ---------- 사진 줄이기 (긴 변 720px · JPEG 0.75→0.55 → 더 줄이기) ---------- */
@@ -1380,7 +1386,6 @@
     const size = $('#photoSize');
     if (size) { size.textContent = ''; size.dataset.state = ''; }
     $('#pDate').value = todayStr();
-    $('#pUploader').value = me || '';
     openModal('photoModal');
   }
 
@@ -1432,9 +1437,9 @@
     const row = {
       id: newId('ph'),
       date: date,
-      caption: $('#pCaption').value.trim(),
+      caption: '',
       photoUrl: pickedPhoto.url,
-      uploader: $('#pUploader').value.trim() || me || '언니',
+      uploader: me || '',
       createdAt: new Date().toISOString()
     };
     state.photos.push(row);
@@ -1444,7 +1449,6 @@
     closeModal('photoModal');
     switchTab('album');
     renderAlbum();
-    if (!me && row.uploader) { me = row.uploader; lsSet(LS.me, me); renderMe(); }
     toast('📸 인증샷을 올렸어요. 고맙습니다!');
     push('addPhoto', row);
   }
@@ -1458,12 +1462,6 @@
     img.alt = ((fmtDay(p.date) || '모임') + ' 인증샷');
     $('#lightboxDate').textContent = fmtDay(p.date) || '';
     $('#lightboxDate').hidden = !fmtDay(p.date);
-    const cap = $('#lightboxCaption');
-    cap.textContent = p.caption || '';
-    cap.hidden = !p.caption;
-    const by = $('#lightboxBy');
-    by.textContent = p.uploader ? ('👤 ' + p.uploader + ' 님이 올림') : '';
-    by.hidden = !p.uploader;
     openModal('lightbox');
   }
 
@@ -1879,6 +1877,8 @@
     $('#openVideoForm').addEventListener('click', openVideoForm);
     $('#openPhotoForm').addEventListener('click', openPhotoForm);
     $('#photoFile').addEventListener('change', onPhotoPicked);
+    const quickInput = $('#quickPhotoFile');
+    if (quickInput) quickInput.addEventListener('change', onQuickPhotoPicked);
     $('#photoForm').addEventListener('submit', submitPhoto);
     $('#lightboxDelete').addEventListener('click', deletePhoto);
     $('#reorderToggle').addEventListener('click', () => setReorderMode(!reorderMode));
@@ -1962,6 +1962,6 @@
     get lastPhoto() { return lastPhotoInfo; },
     linkOf, coverOf, setProgress, switchTab, applyFont, moveBook, setReorderMode,
     renderShelf, myDoneBooks, focusBook, refreshSeedBooks,
-    renderAlbum, compressPhoto, openLightbox, openPhotoForm, deletePhoto, sortedPhotos
+    renderAlbum, compressPhoto, openLightbox, openPhotoForm, deletePhoto, sortedPhotos, startQuickPhoto
   };
 })();
