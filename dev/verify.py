@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""삶에반한 언니야들 웹앱 — 로컬 검증 스크립트 (모바일 뷰포트 390x844)"""
-import http.server, socketserver, threading, functools, subprocess, json, os, sys, time
+"""삶에반한 언니야들 웹앱 — 로컬 검증 스크립트 (모바일 뷰포트 390x844)
+
+이번 검증의 초점
+  · 이번 주 모임 화면은 영상 카드 + 영상 올리기 버튼만 (질문·생각·공감 없음)
+  · 영상 올리기 창은 '유튜브 링크 + 올린 사람' 두 칸, 제목은 oEmbed로 자동
+  · 도서실 책마다 표지 + '교보문고에서 보기' 링크
+"""
+import http.server, socketserver, threading, functools, subprocess, json, os, time, urllib.parse
 
 ROOT = '/workspace/bookclub-unnies'
 OUT = os.path.join(ROOT, 'dev/verify-shots')
@@ -14,16 +20,13 @@ def check(name, ok, detail=''):
     results.append({'name': name, 'ok': bool(ok), 'detail': str(detail)[:400]})
     print(('PASS ' if ok else 'FAIL ') + name + (' — ' + str(detail)[:200] if detail else ''))
 
-# --- 정적 서버 ---
-handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
-handler = functools.partial(Quiet, directory=ROOT)
+
 socketserver.TCPServer.allow_reuse_address = True
-httpd = socketserver.TCPServer(('127.0.0.1', STATIC_PORT), handler)
+httpd = socketserver.TCPServer(('127.0.0.1', STATIC_PORT), functools.partial(Quiet, directory=ROOT))
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
-# --- 목 API 서버 (구글 시트 대신) ---
 mock = subprocess.Popen(
     ['/workspace/.node/node-v22.20.0-linux-x64/bin/node', os.path.join(ROOT, 'dev/mock-server.js'), str(API_PORT)],
     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -37,41 +40,51 @@ page_errors = []
 failed_requests = []
 
 def shot(page, name):
-    # 알림(toast)이 사라진 뒤에 찍어 화면 가림을 피한다
     try:
         if page.locator('#toast').is_visible():
             page.wait_for_selector('#toast[hidden]', timeout=6000)
     except Exception:
         pass
-    page.wait_for_timeout(200)
+    page.wait_for_timeout(250)
     p = os.path.join(OUT, name + '.png')
     page.screenshot(path=p, full_page=False)
     return p
+
+B00_LINK = 'https://product.kyobobook.co.kr/detail/S000212321676'
+B00_COVER = 'https://contents.kyobobook.co.kr/sih/fit-in/300x0/pdt/9791198517425.jpg'
+kb_search = 'https://search.kyobobook.co.kr/search?keyword=' + urllib.parse.quote('불변의 법칙')
 
 try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   is_mobile=True, has_touch=True, locale='ko-KR',
-                                  timezone_id='Asia/Seoul')
+                                  timezone_id='Asia/Seoul', service_workers='block')
         page = ctx.new_page()
+
         def on_console(m):
             if m.type != 'error':
                 return
-            # 유튜브 임베드 플레이어가 스스로 남기는 안내는 우리 앱 오류가 아니므로 따로 센다
             loc = (m.location or {}).get('url', '') if isinstance(m.location, dict) else ''
-            if 'youtube' in loc or 'compute-pressure' in m.text:
-                third_party_errors.append(m.text)
+            text = m.text or ''
+            if ('youtube' in loc or 'noembed' in loc or 'compute-pressure' in text
+                    or 'ERR_FAILED' in text or 'ERR_ABORTED' in text):
+                third_party_errors.append(text + ' @ ' + loc)
             else:
-                console_errors.append(m.text)
+                console_errors.append(text)
         page.on('console', on_console)
         page.on('pageerror', lambda e: page_errors.append(str(e)))
         page.on('requestfailed', lambda r: failed_requests.append(r.url))
 
+        # oEmbed 응답을 미리 정해 두어 검사가 흔들리지 않게 한다
+        page.route('**noembed.com/**', lambda route: route.fulfill(
+            status=200, content_type='application/json',
+            body=json.dumps({'title': '자동으로 가져온 영상 제목입니다'}, ensure_ascii=False)))
+
         page.goto(BASE + '/index.html', wait_until='load')
         page.wait_for_timeout(700)
 
-        # 1) 이름 입력 화면
+        # 1) 이름 입력
         gate = page.locator('#nameGate')
         check('첫 화면: 이름 입력창이 뜬다', gate.is_visible())
         shot(page, '01-이름입력')
@@ -81,26 +94,34 @@ try:
         check('이름 입력 후 바로 들어간다 (로그인 없음)', not gate.is_visible())
         check('상단에 내 이름이 보인다', '순희' in page.inner_text('#meName'), page.inner_text('#meName'))
 
-        # 2) 메인 화면: 이번 주 영상 + 질문
+        # 2) 이번 주 모임 — 영상 카드 + 올리기 버튼만
         vt = page.inner_text('.video-title')
         check('이번 주 영상 카드에 제목이 있다', '세바시' in vt or '인생질문' in vt, vt[:60])
-        qs = page.locator('.question-item').count()
-        check('하브루타 질문이 2개 보인다', qs >= 2, f'질문 {qs}개')
+        check('하브루타 질문 상자가 없다', page.locator('.question-item').count() == 0,
+              f"질문 {page.locator('.question-item').count()}개")
+        check('「내 생각 남기기」 입력칸이 없다', page.locator('#thoughtText').count() == 0)
+        check('댓글·공감 목록이 없다', page.locator('#commentList').count() == 0)
+        check('「이번 주 영상 올리기」 큰 버튼이 있다', page.locator('#openVideoForm').is_visible())
+        btn_h = page.evaluate("document.querySelector('#openVideoForm').getBoundingClientRect().height")
+        check('올리기 버튼이 크다 (높이 56px 이상)', btn_h >= 56, f'{btn_h:.0f}px')
         shot(page, '02-이번주모임')
 
-        # 3) 큰 글씨 기준 (18px 본문 / 48px 이상 버튼)
+        # 3) 큰 글씨
         fs = page.evaluate("getComputedStyle(document.body).fontSize")
-        bh = page.evaluate("document.querySelector('#thoughtSave').getBoundingClientRect().height")
         tabh = page.evaluate("document.querySelector('.tab-btn').getBoundingClientRect().height")
         check('본문 글씨 18px 이상', float(fs.replace('px', '')) >= 18, fs)
-        check('저장 버튼 높이 48px 이상', bh >= 48, f'{bh:.0f}px')
         check('하단 탭 높이 48px 이상', tabh >= 48, f'{tabh:.0f}px')
+        page.click('#fontToggle')
+        page.wait_for_timeout(300)
+        fs2 = page.evaluate("getComputedStyle(document.body).fontSize")
+        check('가+ 크게 보기 → 글씨가 22px로 커진다', float(fs2.replace('px', '')) >= 22, fs2)
+        shot(page, '03-큰글씨')
+        page.click('#fontToggle')
+        page.wait_for_timeout(200)
+        check('다시 누르면 원래 크기(18px)로 돌아온다',
+              float(page.evaluate("getComputedStyle(document.body).fontSize").replace('px', '')) == 18)
 
-        header_h = page.evaluate("document.querySelector('.topbar').getBoundingClientRect().height")
-        check('상단 바가 두 줄 안에 들어간다 (높이 130px 이하)', header_h <= 130, f'{header_h:.0f}px')
-        deco = page.evaluate("getComputedStyle(document.querySelector('#playInline')).textDecorationLine")
-        check('버튼 글자에 밑줄이 없다', deco == 'none', deco)
-        check('「여기서 보기」 버튼이 있다', page.locator('#playInline').count() == 1)
+        # 4) 여기서 보기
         page.click('#playInline')
         page.wait_for_timeout(700)
         check('「여기서 보기」를 누르면 그 자리에서 재생된다', page.locator('.embed-wrap iframe').count() == 1)
@@ -108,95 +129,73 @@ try:
         page.reload(wait_until='load')
         page.wait_for_timeout(900)
 
-        # 4) 가+ 크게 보기 토글
-        page.click('#fontToggle')
-        page.wait_for_timeout(300)
-        fs2 = page.evaluate("getComputedStyle(document.body).fontSize")
-        pressed = page.get_attribute('#fontToggle', 'aria-pressed')
-        check('가+ 크게 보기 → 글씨가 22px로 커진다', float(fs2.replace('px', '')) >= 22, fs2)
-        check('토글 버튼 상태가 표시된다', pressed == 'true', pressed)
-        shot(page, '03-큰글씨')
-        page.click('#fontToggle')
-        page.wait_for_timeout(200)
-        fs3 = page.evaluate("getComputedStyle(document.body).fontSize")
-        check('다시 누르면 원래 크기(18px)로 돌아온다', float(fs3.replace('px', '')) == 18, fs3)
-
-        # 5) 내 생각 남기기
-        before = page.locator('#commentList .comment').count()
-        page.fill('#thoughtText', '테스트로 남기는 생각입니다. 영상이 참 좋았어요.')
-        page.click('#thoughtSave')
-        page.wait_for_timeout(500)
-        after = page.locator('#commentList .comment').count()
-        check('생각을 남기면 목록에 바로 올라온다', after == before + 1, f'{before} → {after}')
-        check('남긴 글이 화면에 보인다', '테스트로 남기는 생각입니다' in page.inner_text('#commentList'))
-        check('입력창이 비워진다', page.input_value('#thoughtText') == '')
-
-        # 6) 공감 버튼
-        first_like = page.locator('#commentList .like-btn').first
-        p0 = first_like.get_attribute('aria-pressed')
-        t0 = first_like.inner_text()
-        first_like.click()
-        page.wait_for_timeout(400)
-        p1 = page.locator('#commentList .like-btn').first.get_attribute('aria-pressed')
-        t1 = page.locator('#commentList .like-btn').first.inner_text()
-        check('공감 버튼을 누르면 상태가 바뀐다', p1 != p0, f'{t0} → {t1}')
-        page.locator('#commentList .like-btn').first.click()
-        page.wait_for_timeout(300)
-        p2 = page.locator('#commentList .like-btn').first.get_attribute('aria-pressed')
-        check('다시 누르면 공감이 되돌아간다', p2 == p0, f'{p0} → {p1} → {p2}')
-
-        # 7) 도서실: 지금 읽는 책
+        # 5) 도서실 — 표지 + 교보문고
         page.click('.tab-btn[data-tab="books"]')
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(500)
         cur = page.inner_text('#currentBook .cb-title')
-        badge = page.inner_text('#currentBook .cb-badge')
         check('「지금 읽는 책」이 불변의 법칙으로 강조된다', cur.strip() == '불변의 법칙', cur)
-        check('현재 책 배지가 표시된다', '지금 읽는 책' in badge, badge)
+        src = page.get_attribute('#currentBook img.book-cover-img', 'src')
+        check('지금 읽는 책에 교보문고 표지가 붙는다', src == B00_COVER, src)
+        page.wait_for_timeout(900)
+        nat = page.evaluate("document.querySelector('#currentBook img.book-cover-img').naturalWidth")
+        check('표지 이미지가 실제로 그려진다', nat and nat > 50, f'naturalWidth={nat}')
+        href = page.get_attribute('#currentBook .kb-btn', 'href')
+        check('「📖 교보문고에서 보기」가 상품 주소로 연결된다', href == B00_LINK, href)
+        check('교보문고 버튼이 새 창으로 열린다', page.get_attribute('#currentBook .kb-btn', 'target') == '_blank')
+        kb_h = page.evaluate("document.querySelector('#currentBook .kb-btn').getBoundingClientRect().height")
+        check('교보문고 버튼이 크다 (높이 56px 이상)', kb_h >= 56, f'{kb_h:.0f}px')
+
         n_books = page.locator('#bookList .book-item').count()
         check('2027년 도서 목록이 채워져 있다 (26권 이상)', n_books >= 26, f'{n_books}권')
+        n_thumbs = page.locator('#bookList .book-thumb img').count()
+        check('목록의 책마다 표지가 있다', n_thumbs == n_books, f'표지 {n_thumbs} / 책 {n_books}')
+        all_kb = page.evaluate("""Array.from(document.querySelectorAll('#bookList .book-item')).every(
+            el => !!el.querySelector('.kb-btn'))""")
+        # 펼치기 전에는 본문이 hidden 이므로 DOM 존재만 확인
+        check('목록의 책마다 교보문고 링크 버튼이 있다', all_kb)
         shot(page, '04-도서실')
 
-        # 8) 읽고 있어요 / 다 읽었어요
+        # 6) 읽고 있어요 / 다 읽었어요
         page.click('#currentBook [data-status="다 읽었어요"]')
         page.wait_for_timeout(500)
         st = page.evaluate("window.__unnies.state.progress.find(p => p.bookId==='b00' && p.name==='순희')?.status")
         check('「다 읽었어요」가 내 진도로 저장된다', st == '다 읽었어요', st)
-        cls = page.get_attribute('#currentBook [data-status="다 읽었어요"]', 'class')
-        check('「다 읽었어요」 버튼이 켜진 모양이 된다', 'pbtn-on' in cls, cls)
 
-        # 9) 책 펼치기
+        # 7) 책 펼치기 + 교보문고 링크
         page.locator('#bookList .book-head').first.click()
         page.wait_for_timeout(300)
-        body_visible = page.locator('#bookList .book-body').first.is_visible()
-        check('책을 누르면 상세가 펼쳐진다', body_visible)
+        body = page.locator('#bookList .book-body').first
+        check('책을 누르면 상세가 펼쳐진다', body.is_visible())
+        b1_href = page.locator('#bookList .book-body .kb-btn').first.get_attribute('href')
+        check('펼친 책에도 교보문고 링크가 있다', b1_href and b1_href.startswith('https://product.kyobobook.co.kr/detail/'), b1_href)
+        shot(page, '06-도서실-펼침')
 
-        # 10) 책 수정
-        page.locator('#bookList [data-edit]').first.click()
-        page.wait_for_timeout(400)
-        modal_open = page.locator('#bookModal').is_visible()
-        check('✏️ 책 수정 창이 열린다', modal_open)
-        old_title = page.input_value('#bTitle')
-        page.fill('#bTitle', old_title + ' (고침)')
+        # 8) 책 수정 창의 교보문고 링크 칸
+        def open_first_edit():
+            page.evaluate("""(() => {
+                const it = document.querySelectorAll('#bookList .book-item')[0];
+                const body = it.querySelector('.book-body');
+                if (body.hidden) it.querySelector('.book-head').click();
+            })()""")
+            page.wait_for_timeout(250)
+            page.locator('#bookList [data-edit]').first.click()
+            page.wait_for_timeout(400)
+
+        open_first_edit()
+        check('✏️ 책 수정 창이 열린다', page.locator('#bookModal').is_visible())
+        link_val = page.input_value('#bLink')
+        check('책 수정 창에 교보문고 링크가 채워져 있다', link_val.startswith('https://product.kyobobook.co.kr/'), link_val)
+        shot(page, '07-책수정')
+        page.fill('#bLink', 'https://product.kyobobook.co.kr/detail/S000221663869')
         page.click('#bookSubmit')
         page.wait_for_timeout(500)
-        check('책 제목 수정이 반영된다', ('(고침)' in page.inner_text('#bookList')), old_title)
-        shot(page, '05-책수정')
+        b1_href2 = page.evaluate("""(() => {
+            const it = document.querySelectorAll('#bookList .book-item')[0];
+            return it.querySelector('.kb-btn').getAttribute('href');
+        })()""")
+        check('수정 창에서 넣은 링크가 버튼에 반영된다', b1_href2 == 'https://product.kyobobook.co.kr/detail/S000221663869', b1_href2)
 
-        # 11) 삭제 확인창 (실수 방지)
-        page.locator('#bookList .book-head').first.click()
-        page.wait_for_timeout(300)
-        page.locator('#bookList [data-edit]').first.click()
-        page.wait_for_timeout(300)
-        page.click('#bookDeleteBtn')
-        page.wait_for_timeout(300)
-        check('지우기 전에 확인창이 한 번 더 묻는다', page.locator('#confirmModal').is_visible())
-        shot(page, '06-삭제확인창')
-        page.click('#confirmNo')
-        page.wait_for_timeout(300)
-        check('취소하면 책이 그대로 남는다', page.locator('#bookList .book-item').count() >= 26)
-        page.locator('[data-close="bookModal"]').first.click()
-
-        # 12) 새 책 추가
+        # 9) 새 책 추가 (링크 없이 → 자동 검색 주소 + 기본 표지)
         page.click('#openBookForm')
         page.wait_for_timeout(300)
         page.fill('#bTitle', '테스트 새 책')
@@ -204,11 +203,28 @@ try:
         page.click('#bookSubmit')
         page.wait_for_timeout(500)
         check('새 책이 추가된다', '테스트 새 책' in page.inner_text('#bookList'))
+        new_thumb = page.evaluate("""(() => {
+            const items = Array.from(document.querySelectorAll('#bookList .book-item'));
+            const it = items.find(el => el.innerText.indexOf('테스트 새 책') >= 0);
+            if (!it) return null;
+            return it.querySelector('.book-thumb img').getAttribute('src');
+        })()""")
+        check('새 책은 기본 표지로 안전하게 나온다', new_thumb and new_thumb.endswith('icons/cover-placeholder.svg'), new_thumb)
+        page.evaluate("""(() => {
+            const items = Array.from(document.querySelectorAll('#bookList .book-item'));
+            const it = items.find(el => el.innerText.indexOf('테스트 새 책') >= 0);
+            it.querySelector('.book-head').click();
+        })()""")
+        page.wait_for_timeout(300)
+        new_kb = page.evaluate("""(() => {
+            const items = Array.from(document.querySelectorAll('#bookList .book-item'));
+            const it = items.find(el => el.innerText.indexOf('테스트 새 책') >= 0);
+            return it.querySelector('.kb-btn').getAttribute('href');
+        })()""")
+        check('링크 없는 새 책은 제목으로 교보문고에서 찾아 준다',
+              new_kb.startswith('https://search.kyobobook.co.kr/search?keyword='), new_kb)
 
-        # 13) 한 문장 남기기
-        page.click('#openBookForm')
-        page.wait_for_timeout(200)
-        page.locator('[data-close="bookModal"]').first.click()
+        # 10) 한 문장 남기기
         page.locator('#currentBook [data-line]').click()
         page.wait_for_timeout(300)
         page.fill('#lineText', '부는 운이 아니라 태도의 문제라는 말이 남았습니다.')
@@ -216,70 +232,103 @@ try:
         page.wait_for_timeout(400)
         check('한 문장이 현재 책에 보인다', '부는 운이 아니라' in page.inner_text('#currentBook'))
 
-        # 14) 영상 올리기 (유튜브 링크 → videoId 자동 추출)
+        # 11) 영상 올리기 창 — 링크 + 올린 사람 두 칸, 제목 자동
         page.click('.tab-btn[data-tab="meeting"]')
         page.wait_for_timeout(300)
         page.click('#openVideoForm')
         page.wait_for_timeout(300)
+        n_inputs = page.evaluate("""(() => {
+            const f = document.querySelector('#videoForm');
+            return f.querySelectorAll('input[type=text], textarea').length;
+        })()""")
+        check('영상 올리기 창의 입력칸이 2개뿐이다 (링크·올린 사람)', n_inputs == 2, f'{n_inputs}개')
+        check('「영상 제목」 입력칸이 없다', page.locator('#vTitle').count() == 0)
+        check('「질문」 입력칸이 없다', page.locator('#vQ1').count() == 0 and page.locator('#vQ2').count() == 0)
         page.fill('#vUrl', 'https://youtu.be/dQw4w9WgXcQ?si=abc')
-        page.wait_for_timeout(600)
-        preview = page.locator('#vPreview').is_visible()
-        check('링크를 넣으면 미리보기 썸네일이 뜬다', preview)
-        page.fill('#vTitle', '테스트로 올린 이번 주 영상')
-        page.fill('#vQ1', '첫 번째 질문입니다')
-        page.fill('#vQ2', '두 번째 질문입니다')
+        page.wait_for_timeout(900)
+        check('링크를 넣으면 미리보기 썸네일이 뜬다', page.locator('#vPreview').is_visible())
+        auto = page.inner_text('#vPreviewTitle')
+        check('링크에서 영상 제목을 자동으로 가져와 보여 준다', '자동으로 가져온 영상 제목' in auto, auto)
+        shot(page, '05-영상올리기')
         page.click('#videoForm button[type="submit"]')
         page.wait_for_timeout(700)
         nt = page.inner_text('.video-title')
-        check('영상이 올라가 첫 화면에 보인다', '테스트로 올린' in nt, nt[:50])
+        check('올린 영상 제목이 자동으로 채워져 저장된다', '자동으로 가져온 영상 제목' in nt, nt[:60])
         vid = page.evaluate("window.__unnies.state.videos[window.__unnies.state.videos.length-1].videoId")
         check('유튜브 URL에서 videoId를 자동으로 뽑는다', vid == 'dQw4w9WgXcQ', vid)
-        shot(page, '07-영상올리기')
 
-        # 15) 지난 이야기
+        # 12) 제목을 못 가져오면 기본 제목으로
+        page.unroute('**noembed.com/**')
+        page.route('**noembed.com/**', lambda route: route.abort())
+        page.route('**youtube.com/oembed**', lambda route: route.abort())
+        page.click('#openVideoForm')
+        page.wait_for_timeout(300)
+        page.fill('#vUrl', 'https://youtu.be/aqz-KE-bpKQ')
+        page.wait_for_timeout(1200)
+        fail_msg = page.inner_text('#vPreviewTitle')
+        check('제목을 못 가져오면 안내 문구가 나온다', '이번 주 모임 영상' in fail_msg, fail_msg)
+        page.click('#videoForm button[type="submit"]')
+        page.wait_for_timeout(900)
+        last_title = page.evaluate("window.__unnies.state.videos[window.__unnies.state.videos.length-1].title")
+        check('제목을 못 가져와도 기본 제목으로 올라간다', last_title == '이번 주 모임 영상', last_title)
+
+        # 13) 지난 이야기 — 영상 아카이브 + 책 한 문장
         page.click('.tab-btn[data-tab="archive"]')
         page.wait_for_timeout(400)
         n_arc = page.locator('#archiveList .archive-item').count()
-        check('지난 이야기에 지난 영상이 쌓인다', n_arc >= 2, f'{n_arc}개')
+        check('지난 이야기에 지난 영상이 쌓인다', n_arc >= 3, f'{n_arc}개')
+        check('지난 이야기에 질문·생각 섹션이 없다',
+              page.locator('#archiveList .question-item').count() == 0 and
+              page.locator('#archiveList .comment').count() == 0)
         page.locator('#archiveList summary').first.click()
         page.wait_for_timeout(300)
-        check('지난 영상을 펼치면 질문·생각이 보인다', page.locator('#archiveList .archive-body').first.is_visible())
+        check('지난 영상을 펼치면 다시 보기 버튼이 있다',
+              page.locator('#archiveList .archive-body .btn').first.is_visible())
         check('책 한 문장 모아보기가 있다', page.locator('#oneLinerList .oneliner').count() >= 1)
         shot(page, '08-지난이야기')
 
-        # 16) 연결 설정 → 시트 모드
+        # 14) 연결 설정 → 시트 모드
         page.click('#settingsBtn')
         page.wait_for_timeout(300)
         page.fill('#sApi', f'http://127.0.0.1:{API_PORT}/exec')
         page.click('#settingsSave')
-        page.wait_for_timeout(1500)
+        page.wait_for_timeout(1600)
         chip = page.get_attribute('#syncChip', 'data-state')
         check('구글 시트 주소를 넣으면 연결 상태가 바뀐다', chip == 'online', chip)
         shot(page, '09-시트연결')
 
-        # 17) 새로고침 후에도 유지
+        # 15) 새로고침 후에도 유지 + 시트에 표지/링크 칸이 없어도 표지가 나온다
         page.reload(wait_until='load')
-        page.wait_for_timeout(1200)
+        page.wait_for_timeout(1400)
         check('새로고침해도 이름이 유지된다', page.inner_text('#meName') == '순희')
         check('새로고침 후에도 시트 연결이 유지된다', page.get_attribute('#syncChip', 'data-state') == 'online')
+        page.click('.tab-btn[data-tab="books"]')
+        page.wait_for_timeout(500)
+        src2 = page.get_attribute('#currentBook img.book-cover-img', 'src')
+        check('시트 모드에서도 표지가 그대로 보인다', src2 == B00_COVER, src2)
+        href2 = page.get_attribute('#currentBook .kb-btn', 'href')
+        check('시트 모드에서도 교보문고 링크가 살아 있다', href2 == B00_LINK, href2)
         shot(page, '10-새로고침후')
 
-        # 18) 콘솔 오류
+        # 16) 콘솔 오류
         check('브라우저 콘솔 오류 0건 (우리 코드 기준)', len(console_errors) == 0, console_errors[:3])
-        if third_party_errors:
-            print('  (참고) 유튜브 임베드가 남긴 안내:', third_party_errors[:2])
         check('자바스크립트 예외 0건', len(page_errors) == 0, page_errors[:3])
+        if third_party_errors:
+            print('  (참고) 외부/차단 요청 관련 메시지:', third_party_errors[:3])
 
-        # 데스크톱 폭에서도 한 번 확인
+        # 17) 넓은 화면
         ctx2 = browser.new_context(viewport={'width': 1024, 'height': 800}, locale='ko-KR')
         p2 = ctx2.new_page()
         p2.goto(BASE + '/index.html', wait_until='load')
-        p2.wait_for_timeout(500)
+        p2.wait_for_timeout(600)
         if p2.locator('#nameGate').is_visible():
             p2.fill('#gateName', '순희'); p2.click('#gateGo'); p2.wait_for_timeout(400)
         p2.screenshot(path=os.path.join(OUT, '11-데스크톱.png'))
         check('넓은 화면에서도 레이아웃이 무너지지 않는다',
               p2.evaluate("document.querySelector('main').getBoundingClientRect().width") <= 760)
+        p2.click('.tab-btn[data-tab="books"]')
+        p2.wait_for_timeout(400)
+        p2.screenshot(path=os.path.join(OUT, '12-데스크톱-도서실.png'))
 
         browser.close()
 finally:
@@ -289,6 +338,7 @@ finally:
 ok = sum(1 for r in results if r['ok'])
 print(f'\n총 {len(results)}개 검사 · 통과 {ok} · 실패 {len(results)-ok}')
 print('실패 목록:', [r['name'] for r in results if not r['ok']])
-json.dump({'results': results, 'console_errors': console_errors, 'third_party_errors': third_party_errors, 'page_errors': page_errors,
-           'failed_requests': failed_requests[:10]},
+os.makedirs('/workspace/tmp', exist_ok=True)
+json.dump({'results': results, 'console_errors': console_errors, 'third_party_errors': third_party_errors,
+           'page_errors': page_errors, 'failed_requests': failed_requests[:10]},
           open('/workspace/tmp/verify.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

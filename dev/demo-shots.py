@@ -28,7 +28,8 @@ def shot(page, name):
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
-                        is_mobile=True, has_touch=True, locale='ko-KR', timezone_id='Asia/Seoul')
+                        is_mobile=True, has_touch=True, locale='ko-KR', timezone_id='Asia/Seoul',
+                        service_workers='block')
     p = ctx.new_page()
     p.goto(f'http://127.0.0.1:{PORT}/index.html', wait_until='load')
     p.wait_for_timeout(700)
@@ -45,17 +46,17 @@ with sync_playwright() as pw:
     p.click('#fontToggle')
     p.wait_for_timeout(300)
 
-    # 영상 올리기 창 (당번이 쓰는 화면)
+    # 영상 올리기 창 (당번이 쓰는 화면) — 링크와 올린 사람 두 칸
+    p.route('**noembed.com/**', lambda route: route.fulfill(
+        status=200, content_type='application/json', body='{"title": "인생의 중요한 갈림길에서 후회 없는 선택을 내리는 심리학적 방법 | 이동귀 교수 | 세바시 인생질문 346회"}'))
     p.click('#openVideoForm')
     p.wait_for_timeout(400)
     p.fill('#vUrl', 'https://youtu.be/qaSbN4QWcZY')
-    p.wait_for_timeout(700)
-    p.fill('#vTitle', '인생의 중요한 갈림길에서 후회 없는 선택을 내리는 심리학적 방법')
-    p.fill('#vQ1', '이 영상에서 가장 마음에 남은 한 문장은 무엇인가요?')
-    p.wait_for_timeout(300)
+    p.wait_for_timeout(1200)
     shot(p, '05-영상올리기')
     p.click('[data-close="videoModal"]')
     p.wait_for_timeout(300)
+    p.unroute('**noembed.com/**')
 
     p.click('.tab-btn[data-tab="books"]')
     p.wait_for_timeout(500)

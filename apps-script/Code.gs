@@ -22,7 +22,7 @@ var CLUB_CODE = '';   // 예: '2027'  (비워 두면 입장 코드 없음)
 var SCHEMA = {
   videos:   ['id', 'week', 'title', 'url', 'videoId', 'presenter', 'questions', 'createdAt'],
   comments: ['id', 'videoId', 'name', 'text', 'createdAt', 'likes'],
-  books:    ['id', 'order', 'title', 'author', 'category', 'startDate', 'endDate', 'status', 'oneLiner', 'oneLinerBy', 'updatedAt'],
+  books:    ['id', 'order', 'title', 'author', 'category', 'startDate', 'endDate', 'status', 'oneLiner', 'oneLinerBy', 'updatedAt', 'cover', 'link'],
   progress: ['bookId', 'name', 'status', 'updatedAt']
 };
 
@@ -113,10 +113,29 @@ function sh(name) {
 
 function ensureHeader(sheet, cols) {
   var first = sheet.getRange(1, 1, 1, cols.length).getValues()[0];
-  var empty = first.join('') === '';
-  if (empty) {
+  var missing = false;
+  for (var i = 0; i < cols.length; i++) {
+    if (String(first[i] || '').trim() !== cols[i]) { missing = true; break; }
+  }
+  if (!missing) return;
+
+  // 이미 머리글이 있는 시트라면 빈 칸만 채운다 (새 열을 뒤에 붙일 때 기존 데이터를 지우지 않도록)
+  var hasAny = first.join('') !== '';
+  if (!hasAny) {
     sheet.getRange(1, 1, 1, cols.length).setValues([cols]);
     sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, cols.length).setFontWeight('bold');
+    return;
+  }
+  var patch = [];
+  var need = false;
+  for (var c = 0; c < cols.length; c++) {
+    var cur = String(first[c] || '').trim();
+    patch.push(cur === '' ? cols[c] : cur);
+    if (cur === '') need = true;
+  }
+  if (need) {
+    sheet.getRange(1, 1, 1, cols.length).setValues([patch]);
     sheet.getRange(1, 1, 1, cols.length).setFontWeight('bold');
   }
 }
@@ -283,7 +302,9 @@ function addBook(p) {
     status: p.status || '시작 전',
     oneLiner: p.oneLiner || '',
     oneLinerBy: p.oneLinerBy || '',
-    updatedAt: p.updatedAt || new Date().toISOString()
+    updatedAt: p.updatedAt || new Date().toISOString(),
+    cover: p.cover || '',
+    link: p.link || ''
   });
   return { ok: true };
 }
@@ -309,8 +330,7 @@ function setProgress(p) {
 
 /* ───────────── 관리용(스크립트 편집기에서 직접 실행) ───────────── */
 
-/** 시트 탭 4개와 머리글을 만들고, 비어 있으면 2027년 26권을 채웁니다. */
-function setupSheet() {
+/** 시트 탭 4개와 머리글을 만들고, 비어 있으면 2027년 26권을 채웁니다. */function setupSheet() {
   Object.keys(SCHEMA).forEach(function (name) { sh(name); });
   var books = sh('books');
   if (books.getLastRow() < 2) {
@@ -347,6 +367,70 @@ function setupSheet() {
     books.getRange(2, 1, seed.length, 11).setValues(seed.map(function (r) {
       return r.concat([now]);   // 10개 항목 + updatedAt = 11칸
     }));
+    applyBookMedia(books);
   }
   return '준비 완료';
+}
+
+/* ───────────── 책 표지·교보문고 링크 (불변의 법칙 + 2027년 26권) ───────────── */
+
+var BOOK_MEDIA = {
+  b00: ['9791198517425', 'S000212321676'],
+  b01: ['9791162545157', 'S000221663869'],
+  b02: ['9791124038826', 'S000221075112'],
+  b03: ['9791193904435', 'S000220119415'],
+  b04: ['9791162544754', 'S000219881464'],
+  b05: ['9791193732380', 'S000220093322'],
+  b06: ['9791193262993', 'S000219488623'],
+  b07: ['9791170613114', 'S000217421954'],
+  b08: ['9791193383193', 'S000214758045'],
+  b09: ['9791124070727', 'S000219489181'],
+  b10: ['9791193110959', 'S000218964283'],
+  b11: ['9791124272756', 'S000221237457'],
+  b12: ['9791157848973', 'S000221189213'],
+  b13: ['9791194548317', 'S000221573051'],
+  b14: ['9791167743350', 'S000221565159'],
+  b15: ['9791173578816', 'S000219522906'],
+  b16: ['9791199849327', 'S000221284577'],
+  b17: ['9791176612821', 'S000221231084'],
+  b18: ['1400001282020', 'S000221982693'],
+  b19: ['9791192952406', 'S000219081113'],
+  b20: ['9791124248584', 'S000220923864'],
+  b21: ['9791169852180', 'S000220636999'],
+  b22: ['9791173324901', 'S000219570741'],
+  b23: ['9791170614357', 'S000222089540'],
+  b24: ['9791166572364', 'S000220525422'],
+  b25: ['9791155819807', 'S000221728177'],
+  b26: ['9791197413025', 'S000001986381']
+};
+
+/** books 탭의 빈 표지·링크 칸만 채운다 (이미 값이 있으면 그대로 둔다). */
+function applyBookMedia(sheet) {
+  var cols = SCHEMA.books;
+  var idCol = cols.indexOf('id') + 1;
+  var coverCol = cols.indexOf('cover') + 1;
+  var linkCol = cols.indexOf('link') + 1;
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  var ids = sheet.getRange(2, idCol, last - 1, 1).getValues();
+  var covers = sheet.getRange(2, coverCol, last - 1, 1).getValues();
+  var links = sheet.getRange(2, linkCol, last - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    var m = BOOK_MEDIA[String(ids[i][0]).trim()];
+    if (!m) continue;
+    if (!String(covers[i][0] || '').trim()) {
+      covers[i][0] = 'https://contents.kyobobook.co.kr/sih/fit-in/300x0/pdt/' + m[0] + '.jpg';
+    }
+    if (!String(links[i][0] || '').trim()) {
+      links[i][0] = 'https://product.kyobobook.co.kr/detail/' + m[1];
+    }
+  }
+  sheet.getRange(2, coverCol, last - 1, 1).setValues(covers);
+  sheet.getRange(2, linkCol, last - 1, 1).setValues(links);
+}
+
+/** 스크립트 편집기에서 직접 실행: 지금 시트의 책 27권에 표지·교보문고 링크를 채웁니다. */
+function fillBookMedia() {
+  applyBookMedia(sh('books'));
+  return '표지·교보문고 링크 채움';
 }

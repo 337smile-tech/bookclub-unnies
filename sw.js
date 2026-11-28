@@ -1,5 +1,5 @@
 /* 삶에반한 언니야들 — 오프라인에서도 열리게 하는 아주 단순한 캐시 */
-const CACHE = 'unnies-v1';
+const CACHE = 'unnies-v2';
 const SHELL = [
   './',
   './index.html',
@@ -7,7 +7,8 @@ const SHELL = [
   './app.js',
   './manifest.json',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/cover-placeholder.svg'
 ];
 
 self.addEventListener('install', (e) => {

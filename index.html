@@ -52,23 +52,8 @@
 
     <article class="card video-card" id="videoCard" aria-live="polite"></article>
 
-    <div class="card">
-      <h2 class="card-title">✍️ 내 생각 남기기</h2>
-      <p class="card-help" id="thoughtHelp">영상을 보고 든 생각을 편하게 적어 주세요. 한두 줄이면 충분해요.</p>
-      <div class="input-with-mic">
-        <textarea id="thoughtText" rows="4" placeholder="예) 저는 이 영상을 보면서 우리 엄마 생각이 났어요..." aria-label="내 생각"></textarea>
-        <button class="mic-btn mic-float" type="button" data-mic="thoughtText" aria-label="말로 적기">🎤</button>
-      </div>
-      <button id="thoughtSave" class="btn btn-primary btn-block btn-lg" type="button">남기기</button>
-    </div>
-
-    <section class="block" aria-labelledby="commentsTitle">
-      <h2 class="section-title" id="commentsTitle">💬 함께 나눈 생각 <span class="count" id="commentCount">0</span></h2>
-      <div id="commentList" class="comment-list"></div>
-    </section>
-
     <button id="openVideoForm" class="btn btn-accent btn-block btn-xl btn-tall" type="button">📺 이번 주 영상 올리기</button>
-    <p class="foot-note">당번이신 분이 이 버튼을 눌러 유튜브 링크를 올려 주세요.</p>
+    <p class="foot-note">당번이신 분이 이 버튼을 눌러 유튜브 링크를 올려 주세요.<br />링크만 붙여넣으면 제목은 알아서 채워져요.</p>
   </section>
 
   <!-- ───────────── 2. 2주 1권 도서실 ───────────── -->
@@ -88,7 +73,7 @@
   <!-- ───────────── 3. 지난 이야기 ───────────── -->
   <section id="tab-archive" class="panel" data-panel="archive" hidden>
     <p class="page-kicker">지난 이야기</p>
-    <h2 class="section-title">📺 지난주 영상과 나눔</h2>
+    <h2 class="section-title">📺 지난 영상 아카이브</h2>
     <div id="archiveList" class="archive-list"></div>
 
     <h2 class="section-title mt">📖 책 한 문장 모아 보기</h2>
@@ -126,29 +111,12 @@
       </div>
       <p class="field-help">유튜브 앱에서 <b>공유 → 링크 복사</b> 한 뒤 여기에 붙여넣으세요.</p>
       <div id="vPreview" class="video-preview" hidden></div>
-
-      <label class="field-label" for="vTitle">영상 제목</label>
-      <div class="input-with-mic">
-        <input id="vTitle" type="text" placeholder="예) 인생의 갈림길에서 후회 없이 선택하는 법" />
-        <button class="mic-btn" type="button" data-mic="vTitle" aria-label="말로 적기">🎤</button>
-      </div>
+      <p id="vPreviewTitle" class="video-auto-title" aria-live="polite" hidden></p>
 
       <label class="field-label" for="vPresenter">올린 사람</label>
       <div class="input-with-mic">
         <input id="vPresenter" type="text" placeholder="이름" />
         <button class="mic-btn" type="button" data-mic="vPresenter" aria-label="말로 적기">🎤</button>
-      </div>
-
-      <label class="field-label" for="vQ1">함께 나눌 질문 1</label>
-      <div class="input-with-mic">
-        <textarea id="vQ1" rows="2" placeholder="예) 이 영상에서 가장 마음에 남은 한 문장은?"></textarea>
-        <button class="mic-btn mic-float" type="button" data-mic="vQ1" aria-label="말로 적기">🎤</button>
-      </div>
-
-      <label class="field-label" for="vQ2">함께 나눌 질문 2 <span class="opt">(안 쓰셔도 돼요)</span></label>
-      <div class="input-with-mic">
-        <textarea id="vQ2" rows="2" placeholder="예) 내 삶에 적용한다면 무엇부터 해볼까?"></textarea>
-        <button class="mic-btn mic-float" type="button" data-mic="vQ2" aria-label="말로 적기">🎤</button>
       </div>
 
       <div class="modal-actions">
@@ -196,6 +164,10 @@
         <option value="읽고 있어요">읽고 있어요</option>
         <option value="다 읽었어요">다 읽었어요</option>
       </select>
+
+      <label class="field-label" for="bLink">교보문고 링크 <span class="opt">(비워 두면 제목으로 자동 연결)</span></label>
+      <input id="bLink" type="text" inputmode="url" placeholder="https://product.kyobobook.co.kr/detail/..." />
+      <p class="field-help"><b>📖 교보문고에서 보기</b> 버튼이 이 주소로 열려요. 비워 두면 책 제목으로 교보문고에서 찾아 줍니다.</p>
 
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost btn-lg" data-close="bookModal">그만두기</button>

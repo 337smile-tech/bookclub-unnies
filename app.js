@@ -48,6 +48,43 @@
     { id: 'b26', order: 26, title: '다정함이 살아남는다', author: '브라이언 헤어, 버네사 우즈', category: '인문교양', startDate: '2027-12-17', endDate: '2027-12-30', status: '시작 전', oneLiner: '', oneLinerBy: '' }
   ];
 
+  /* ---------- 책 표지·교보문고 링크 (불변의 법칙 + 2027년 26권) ----------
+     [ISBN, 교보문고 상품번호] — 표지는 ISBN으로 교보문고 이미지 주소를 만듭니다.
+     시트(books 탭)에 cover·link 값이 있으면 그 값을 먼저 씁니다. */
+  const KB_DETAIL = 'https://product.kyobobook.co.kr/detail/';
+  const KB_COVER = 'https://contents.kyobobook.co.kr/sih/fit-in/300x0/pdt/';
+  const BOOK_MEDIA = {
+    b00: ['9791198517425', 'S000212321676'],
+    b01: ['9791162545157', 'S000221663869'],
+    b02: ['9791124038826', 'S000221075112'],
+    b03: ['9791193904435', 'S000220119415'],
+    b04: ['9791162544754', 'S000219881464'],
+    b05: ['9791193732380', 'S000220093322'],
+    b06: ['9791193262993', 'S000219488623'],
+    b07: ['9791170613114', 'S000217421954'],
+    b08: ['9791193383193', 'S000214758045'],
+    b09: ['9791124070727', 'S000219489181'],
+    b10: ['9791193110959', 'S000218964283'],
+    b11: ['9791124272756', 'S000221237457'],
+    b12: ['9791157848973', 'S000221189213'],
+    b13: ['9791194548317', 'S000221573051'],
+    b14: ['9791167743350', 'S000221565159'],
+    b15: ['9791173578816', 'S000219522906'],
+    b16: ['9791199849327', 'S000221284577'],
+    b17: ['9791176612821', 'S000221231084'],
+    b18: ['1400001282020', 'S000221982693'],
+    b19: ['9791192952406', 'S000219081113'],
+    b20: ['9791124248584', 'S000220923864'],
+    b21: ['9791169852180', 'S000220636999'],
+    b22: ['9791173324901', 'S000219570741'],
+    b23: ['9791170614357', 'S000222089540'],
+    b24: ['9791166572364', 'S000220525422'],
+    b25: ['9791155819807', 'S000221728177'],
+    b26: ['9791197413025', 'S000001986381']
+  };
+
+  const COVER_PLACEHOLDER = 'icons/cover-placeholder.svg';
+
   const SEED_VIDEO = {
     id: 'v_sample_01',
     week: '2026-11-28',
@@ -55,26 +92,13 @@
     url: 'https://www.youtube.com/watch?v=qaSbN4QWcZY',
     videoId: 'qaSbN4QWcZY',
     presenter: 'Star',
-    questions: [
-      '이 영상에서 가장 마음에 남은 한 문장은 무엇인가요?',
-      '내 인생의 갈림길에서, 그때의 선택을 지금은 어떻게 이해하시나요?'
-    ],
     createdAt: '2026-11-28T05:45:00+09:00'
   };
 
   const SEED_STATE = {
     books: SEED_BOOKS.map(b => ({ ...b, updatedAt: '2026-11-28T05:45:00+09:00' })),
     videos: [SEED_VIDEO],
-    comments: [
-      {
-        id: 'c_sample_01',
-        videoId: 'v_sample_01',
-        name: 'Star',
-        text: '저는 "결정을 미루는 동안 나에 대한 신뢰가 조금씩 줄어든다"는 말이 오래 남았어요. 51 대 49에서 멈추지 말고, 고른 쪽을 100으로 만들어 가는 게 중요하다는 것도요.',
-        createdAt: '2026-11-28T06:20:00+09:00',
-        likes: []
-      }
-    ],
+    comments: [],
     progress: [{ bookId: 'b00', name: 'Star', status: '읽고 있어요', updatedAt: '2026-11-28T05:45:00+09:00' }]
   };
 
@@ -156,13 +180,51 @@
   }
 
   /* ---------- 저장/동기화 ---------- */
+  /* 책마다 표지·교보문고 링크를 채워 준다 (예전에 저장된 기록·시트에 없을 때) */
+  function withBookMedia(list) {
+    return (list || []).map(b => {
+      if (!b) return b;
+      const m = BOOK_MEDIA[b.id];
+      if (!m) return b;
+      const out = Object.assign({}, b);
+      if (typeof out.cover === 'undefined') out.cover = KB_COVER + m[0] + '.jpg';
+      if (typeof out.link === 'undefined') out.link = KB_DETAIL + m[1];
+      return out;
+    });
+  }
+
+  function coverOf(book) {
+    if (!book) return COVER_PLACEHOLDER;
+    if (book.cover) return book.cover;
+    const m = BOOK_MEDIA[book.id];
+    return m ? KB_COVER + m[0] + '.jpg' : COVER_PLACEHOLDER;
+  }
+
+  function kyoboSearch(title) {
+    return 'https://search.kyobobook.co.kr/search?keyword=' + encodeURIComponent(String(title || '').trim());
+  }
+
+  function linkOf(book) {
+    if (!book) return kyoboSearch('');
+    if (book.link) return book.link;
+    const m = BOOK_MEDIA[book.id];
+    return m ? KB_DETAIL + m[1] : kyoboSearch(book.title);
+  }
+
+  function coverHTML(book, alt) {
+    return '<img class="book-cover-img" src="' + esc(coverOf(book)) + '" alt="' + esc(alt || ((book && book.title) || '책') + ' 표지') +
+      '" loading="lazy" onerror="this.onerror=null;this.src=\'' + COVER_PLACEHOLDER + '\';" />';
+  }
+
   function loadState() {
     const saved = readJSON(LS.state, null);
     if (!saved || !Array.isArray(saved.books) || !saved.books.length) {
-      return JSON.parse(JSON.stringify(SEED_STATE));
+      const fresh = JSON.parse(JSON.stringify(SEED_STATE));
+      fresh.books = withBookMedia(fresh.books);
+      return fresh;
     }
     return {
-      books: saved.books || [],
+      books: withBookMedia(saved.books || []),
       videos: saved.videos || [],
       comments: saved.comments || [],
       progress: saved.progress || []
@@ -220,7 +282,7 @@
     if (!silent) setSync('loading');
     try {
       const data = await apiGetAll();
-      if (Array.isArray(data.books) && data.books.length) state.books = data.books;
+      if (Array.isArray(data.books) && data.books.length) state.books = withBookMedia(data.books);
       if (Array.isArray(data.videos) && data.videos.length) state.videos = data.videos;
       if (Array.isArray(data.comments)) state.comments = data.comments;
       if (Array.isArray(data.progress)) state.progress = data.progress;
@@ -438,7 +500,6 @@
   /* ---------- 화면 그리기 ---------- */
   function renderAll() {
     renderVideo();
-    renderComments();
     renderBooks();
     renderArchive();
     renderOneLiners();
@@ -460,9 +521,6 @@
       return;
     }
 
-    const qs = Array.isArray(v.questions) ? v.questions.filter(Boolean)
-      : String(v.questions || '').split('\n').map(s => s.trim()).filter(Boolean);
-
     card.innerHTML =
       '<span class="video-label">이번 주 세바시 영상</span>' +
       '<h1 class="video-title">' + esc(v.title || '제목 없는 영상') + '</h1>' +
@@ -475,12 +533,7 @@
       '<div class="video-actions">' +
         '<a class="btn btn-primary btn-lg" href="' + esc(v.videoId ? watchUrl(v.videoId) : v.url) + '" target="_blank" rel="noopener">▶ 유튜브에서 보기</a>' +
         '<button class="btn btn-ghost btn-lg" type="button" id="playInline">여기서 보기</button>' +
-      '</div>' +
-      (qs.length
-        ? '<div class="questions"><h3>함께 나눌 하브루타 질문</h3>' +
-          qs.map((q, i) => '<div class="question-item"><span class="num">' + (i + 1) + '</span><span>' + esc(q) + '</span></div>').join('') +
-          '</div>'
-        : '');
+      '</div>';
 
     function playHere() {
       const id = v.videoId || extractVideoId(v.url);
@@ -497,52 +550,6 @@
     if (thumb) thumb.addEventListener('click', playHere);
     const inline = $('#playInline');
     if (inline) inline.addEventListener('click', playHere);
-
-    const help = $('#thoughtHelp');
-    if (help) help.innerHTML = '이번 주 영상 <b>' + esc(shortTitle(v.title)) + '</b>를 보고 든 생각을 적어 주세요.';
-  }
-
-  function shortTitle(t) {
-    const s = String(t || '');
-    return s.length > 22 ? s.slice(0, 22) + '…' : s;
-  }
-
-  function currentVideoId() {
-    const v = pickLatestVideo(state.videos);
-    return v ? v.id : '';
-  }
-
-  function renderComments() {
-    const list = $('#commentList');
-    const vid = currentVideoId();
-    const rows = state.comments
-      .filter(c => c.videoId === vid)
-      .sort((a, b) => timeOf(b.createdAt) - timeOf(a.createdAt));
-
-    $('#commentCount').textContent = String(rows.length);
-
-    if (!rows.length) {
-      list.innerHTML = '<div class="empty">아직 남긴 생각이 없어요.<br />첫 번째 생각을 남겨 보실래요?</div>';
-      return;
-    }
-
-    list.innerHTML = rows.map(c => {
-      const likes = Array.isArray(c.likes) ? c.likes : String(c.likes || '').split(',').map(s => s.trim()).filter(Boolean);
-      const liked = me && likes.indexOf(me) >= 0;
-      return '<article class="comment" data-id="' + esc(c.id) + '">' +
-        '<div class="comment-head"><span class="comment-name">' + esc(c.name || '이름 없음') + '</span>' +
-        '<span class="comment-time">' + esc(relTime(c.createdAt)) + '</span></div>' +
-        '<p class="comment-text">' + esc(c.text) + '</p>' +
-        '<button class="like-btn ' + (liked ? 'is-liked' : '') + '" type="button" data-like="' + esc(c.id) + '" ' +
-          'aria-pressed="' + (liked ? 'true' : 'false') + '">' +
-          (liked ? '❤️ 공감했어요' : '🤍 공감해요') +
-          (likes.length ? ' <b>' + likes.length + '</b>' : '') +
-        '</button></article>';
-    }).join('');
-
-    $$('[data-like]', list).forEach(btn => {
-      btn.addEventListener('click', () => toggleLike(btn.dataset.like));
-    });
   }
 
   function renderBooks() {
@@ -568,9 +575,15 @@
 
       host.innerHTML =
         '<span class="cb-badge">' + badge + '</span>' +
-        '<h2 class="cb-title">' + esc(book.title) + '</h2>' +
-        '<p class="cb-author">' + esc(book.author || '지은이 미정') + (book.category ? ' · ' + esc(book.category) : '') + '</p>' +
-        '<span class="cb-period">' + fmtRange(book.startDate, book.endDate) + (dText ? ' · ' + dText : '') + '</span>' +
+        '<div class="cb-main">' +
+          '<div class="cb-cover">' + coverHTML(book) + '</div>' +
+          '<div class="cb-info">' +
+            '<h2 class="cb-title">' + esc(book.title) + '</h2>' +
+            '<p class="cb-author">' + esc(book.author || '지은이 미정') + (book.category ? ' · ' + esc(book.category) : '') + '</p>' +
+            '<span class="cb-period">' + fmtRange(book.startDate, book.endDate) + (dText ? ' · ' + dText : '') + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<a class="btn btn-primary btn-lg btn-block kb-btn" href="' + esc(linkOf(book)) + '" target="_blank" rel="noopener">📖 교보문고에서 보기</a>' +
         (book.oneLiner
           ? '<div class="cb-line">“' + esc(book.oneLiner) + '”<br /><b>' + esc(book.oneLinerBy || '') + ' 님의 한 문장</b></div>'
           : '') +
@@ -599,7 +612,7 @@
       const done = doneCount(b.id);
       return '<article class="book-item ' + (b.status === '다 읽었어요' ? 'is-done' : '') + '" data-book="' + esc(b.id) + '">' +
         '<button class="book-head" type="button" data-toggle="' + esc(b.id) + '" aria-expanded="false">' +
-          '<span class="book-num">' + (Number(b.order) || '·') + '</span>' +
+          '<span class="book-thumb">' + coverHTML(b, (b.title || '책') + ' 표지') + '</span>' +
           '<span class="book-headline"><span class="book-title">' + esc(b.title) + '</span>' +
             '<span class="book-sub">' + esc(b.author || '') + '</span></span>' +
           '<span class="status-dot ' + statusClass(b.status) + '">' + esc(b.status || '시작 전') + '</span>' +
@@ -607,6 +620,7 @@
         '<div class="book-body" hidden>' +
           '<p class="book-period-line">' + fmtRange(b.startDate, b.endDate) + (b.category ? ' · ' + esc(b.category) : '') + '</p>' +
           (b.oneLiner ? '<div class="cb-line">“' + esc(b.oneLiner) + '”<br /><b>' + esc(b.oneLinerBy || '') + ' 님</b></div>' : '') +
+          '<a class="btn btn-primary btn-md btn-block kb-btn" href="' + esc(linkOf(b)) + '" target="_blank" rel="noopener">📖 교보문고에서 보기</a>' +
           '<div class="progress-buttons">' +
             '<button class="btn ' + (myStatus === '읽고 있어요' ? 'pbtn-on' : 'btn-ghost') + ' btn-lg" data-progress="' + esc(b.id) + '" data-status="읽고 있어요">읽고 있어요</button>' +
             '<button class="btn ' + (myStatus === '다 읽었어요' ? 'pbtn-on' : 'btn-ghost') + ' btn-lg" data-progress="' + esc(b.id) + '" data-status="다 읽었어요">다 읽었어요</button>' +
@@ -654,28 +668,15 @@
     }
 
     host.innerHTML = videos.map(v => {
-      const cs = state.comments.filter(c => c.videoId === v.id)
-        .sort((a, b) => timeOf(a.createdAt) - timeOf(b.createdAt));
-      const qs = Array.isArray(v.questions) ? v.questions.filter(Boolean)
-        : String(v.questions || '').split('\n').map(s => s.trim()).filter(Boolean);
       const vid = v.videoId || extractVideoId(v.url);
       return '<details class="archive-item">' +
         '<summary>' +
           '<span class="archive-week">' + esc(fmtDay(v.week || v.createdAt)) + '</span>' +
-          '<span class="archive-title">' + esc(v.title || '제목 없는 영상') + '</span>' +
-          '<span class="archive-sub">' + (v.presenter ? esc(v.presenter) + ' 님 · ' : '') + '생각 ' + cs.length + '개</span>' +
+          '<span class="archive-title">' + esc(v.title || '이번 주 모임 영상') + '</span>' +
+          (v.presenter ? '<span class="archive-sub">' + esc(v.presenter) + ' 님이 올림</span>' : '') +
         '</summary>' +
         '<div class="archive-body">' +
-          (qs.length ? '<div class="questions" style="margin-top:12px">' +
-            qs.map((q, i) => '<div class="question-item"><span class="num">' + (i + 1) + '</span><span>' + esc(q) + '</span></div>').join('') +
-            '</div>' : '') +
-          (vid ? '<a class="btn btn-ghost btn-md btn-block" style="margin-top:10px" href="' + esc(watchUrl(vid)) + '" target="_blank" rel="noopener">▶ 그때 영상 다시 보기</a>' : '') +
-          (cs.length
-            ? '<div class="comment-list" style="margin-top:12px">' + cs.map(c =>
-                '<article class="comment"><div class="comment-head"><span class="comment-name">' + esc(c.name) + '</span>' +
-                '<span class="comment-time">' + esc(relTime(c.createdAt)) + '</span></div>' +
-                '<p class="comment-text">' + esc(c.text) + '</p></article>').join('') + '</div>'
-            : '<p class="book-period-line">이 주에 남긴 생각은 아직 없어요.</p>') +
+          '<a class="btn btn-ghost btn-lg btn-block" style="margin-top:12px" href="' + esc(vid ? watchUrl(vid) : v.url) + '" target="_blank" rel="noopener">▶ 그때 영상 다시 보기</a>' +
         '</div></details>';
     }).join('');
   }
@@ -691,48 +692,6 @@
       '<div class="oneliner"><div class="ol-book">' + esc(b.title) + '</div>' +
       '<div class="ol-text">“' + esc(b.oneLiner) + '”</div>' +
       '<div class="ol-by">' + esc(b.oneLinerBy || '') + ' 님</div></div>').join('');
-  }
-
-  /* ---------- 동작: 생각 남기기 ---------- */
-  async function saveThought() {
-    const ta = $('#thoughtText');
-    const text = ta.value.trim();
-    if (!me) { toast('먼저 이름을 적어 주세요.'); return; }
-    if (text.length < 2) { toast('한두 글자보다는 조금 더 적어 주세요.'); ta.focus(); return; }
-    const vid = currentVideoId();
-    if (!vid) { toast('이번 주 영상이 아직 없어요. 영상을 먼저 올려 주세요.'); return; }
-
-    const row = {
-      id: newId('c'),
-      videoId: vid,
-      name: me,
-      text: text,
-      createdAt: new Date().toISOString(),
-      likes: []
-    };
-    state.comments.push(row);
-    saveState();
-    ta.value = '';
-    renderComments();
-    document.getElementById('commentList').scrollIntoView({ block: 'center' });
-    toast('생각을 남겼어요. 고맙습니다!');
-    push('addComment', row);
-  }
-
-  /* ---------- 동작: 공감 ---------- */
-  function toggleLike(commentId) {
-    if (!me) { toast('먼저 이름을 적어 주세요.'); return; }
-    const c = state.comments.find(x => x.id === commentId);
-    if (!c) return;
-    const likes = Array.isArray(c.likes) ? c.likes.slice() : String(c.likes || '').split(',').map(s => s.trim()).filter(Boolean);
-    const i = likes.indexOf(me);
-    const liked = i < 0;
-    if (liked) likes.push(me); else likes.splice(i, 1);
-    c.likes = likes;
-    saveState();
-    renderComments();
-    toast(liked ? '❤️ 공감을 남겼어요' : '공감을 취소했어요');
-    push('toggleLike', { commentId: commentId, name: me, liked: liked });
   }
 
   /* ---------- 동작: 읽기 진도 ---------- */
@@ -754,22 +713,92 @@
     push('updateBook', { id: bookId, fields: { status: status } });
   }
 
-  /* ---------- 동작: 영상 올리기 ---------- */
+  /* ---------- 동작: 영상 올리기 (유튜브 링크 → 제목 자동) ---------- */
+  let titleSeq = 0;
+  let titleAfter = null;      // 제목을 받아 오는 중인 약속
+  let pickedTitle = '';       // 지금 링크에서 받아 온 제목
+  const titleCache = {};      // videoId → 제목 (한 번 받은 건 다시 안 물음)
+
   function openVideoForm() {
     $('#videoForm').reset();
     $('#vPreview').hidden = true;
-    const v = pickLatestVideo(state.videos);
+    $('#vPreview').innerHTML = '';
+    $('#vPreviewTitle').hidden = true;
+    $('#vPreviewTitle').textContent = '';
+    $('#vPreviewTitle').dataset.state = '';
+    pickedTitle = '';
+    titleAfter = null;
+    titleSeq += 1;
     $('#vPresenter').value = me || '';
-    if (v && v.presenter) $('#vPresenter').value = me || v.presenter;
     openModal('videoModal');
   }
 
+  /* 유튜브 oEmbed로 영상 제목을 가져온다. 안 되면 빈 값. */
+  async function fetchVideoTitle(url, id) {
+    const watch = watchUrl(id);
+    const endpoints = [
+      'https://noembed.com/embed?url=' + encodeURIComponent(watch),
+      'https://www.youtube.com/oembed?url=' + encodeURIComponent(watch) + '&format=json'
+    ];
+    for (let i = 0; i < endpoints.length; i++) {
+      try {
+        const res = await fetch(endpoints[i], { cache: 'force-cache' });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const t = data && data.title ? String(data.title).trim() : '';
+        if (t) return t;
+      } catch (e) { /* CORS·오프라인 등 → 다음 방법 */ }
+    }
+    return '';
+  }
+
   function updatePreview() {
-    const id = extractVideoId($('#vUrl').value);
+    const url = $('#vUrl').value.trim();
+    const id = extractVideoId(url);
     const box = $('#vPreview');
-    if (!id) { box.hidden = true; box.innerHTML = ''; return; }
+    const line = $('#vPreviewTitle');
+
+    if (!id) {
+      box.hidden = true;
+      box.innerHTML = '';
+      line.hidden = true;
+      line.textContent = '';
+      line.dataset.state = '';
+      pickedTitle = '';
+      titleAfter = null;
+      titleSeq += 1;
+      return;
+    }
+
     box.hidden = false;
     box.innerHTML = '<img src="' + esc(thumbUrl(id)) + '" alt="영상 미리보기" />';
+    line.hidden = false;
+
+    if (titleCache[id]) {
+      pickedTitle = titleCache[id];
+      line.dataset.state = 'done';
+      line.textContent = '「' + pickedTitle + '」';
+      titleAfter = null;
+      return;
+    }
+
+    pickedTitle = '';
+    line.dataset.state = 'loading';
+    line.textContent = '영상 제목을 가져오는 중…';
+    const seq = ++titleSeq;
+    titleAfter = fetchVideoTitle(url, id).then(title => {
+      if (seq !== titleSeq) return title;
+      if (title) {
+        titleCache[id] = title;
+        pickedTitle = title;
+        line.dataset.state = 'done';
+        line.textContent = '「' + title + '」';
+      } else {
+        line.dataset.state = 'fail';
+        line.textContent = '제목을 찾지 못했어요. 「이번 주 모임 영상」으로 올라가요.';
+      }
+      return title;
+    });
   }
 
   async function submitVideo(ev) {
@@ -777,9 +806,16 @@
     const url = $('#vUrl').value.trim();
     const id = extractVideoId(url);
     if (!id) { toast('유튜브 주소를 다시 확인해 주세요. (youtu.be/… 또는 youtube.com/watch?v=…)'); $('#vUrl').focus(); return; }
-    const title = $('#vTitle').value.trim() || '이번 주 세바시 영상';
+
+    // 제목을 아직 받아 오는 중이면 잠깐(최대 5초) 기다렸다가 쓴다
+    if (!pickedTitle && titleAfter) {
+      try {
+        await Promise.race([titleAfter, new Promise(done => setTimeout(done, 5000))]);
+      } catch (e) { /* 그냥 기본 제목으로 */ }
+    }
+
+    const title = pickedTitle || titleCache[id] || '이번 주 모임 영상';
     const presenter = $('#vPresenter').value.trim() || me || '';
-    const qs = [$('#vQ1').value.trim(), $('#vQ2').value.trim()].filter(Boolean);
 
     const row = {
       id: newId('v'),
@@ -788,7 +824,7 @@
       url: url,
       videoId: id,
       presenter: presenter,
-      questions: qs.length ? qs : ['이 영상을 보고 든 생각을 나눠 주세요.'],
+      questions: [],
       createdAt: new Date().toISOString()
     };
     state.videos.push(row);
@@ -820,12 +856,14 @@
       $('#bStart').value = (b.startDate || '').slice(0, 10);
       $('#bEnd').value = (b.endDate || '').slice(0, 10);
       $('#bStatus').value = b.status || '시작 전';
+      $('#bLink').value = b.link || '';
       $('#bookSubmit').textContent = '고친 내용 저장';
       del.hidden = false;
     } else {
       $('#bookModalTitle').textContent = '📖 새 책 추가하기';
       const last = sortedBooks()[sortedBooks().length - 1];
       $('#bStatus').value = '시작 전';
+      $('#bLink').value = '';
       if (last && last.endDate) {
         const s = new Date(parseDay(last.endDate).getTime() + DAY);
         const e = new Date(s.getTime() + 13 * DAY);
@@ -848,7 +886,8 @@
       category: $('#bCategory').value.trim(),
       startDate: $('#bStart').value,
       endDate: $('#bEnd').value,
-      status: $('#bStatus').value
+      status: $('#bStatus').value,
+      link: $('#bLink').value.trim()
     };
 
     if (editingBookId) {
@@ -867,6 +906,7 @@
         order: (orders.length ? Math.max.apply(null, orders) : 0) + 1,
         oneLiner: '',
         oneLinerBy: '',
+        cover: '',
         updatedAt: new Date().toISOString()
       };
       Object.assign(row, fields);
@@ -1017,15 +1057,22 @@
     $('#gateGo').addEventListener('click', submitGate);
     $('#gateName').addEventListener('keydown', e => { if (e.key === 'Enter') submitGate(); });
 
-    $('#thoughtSave').addEventListener('click', saveThought);
     $('#openVideoForm').addEventListener('click', openVideoForm);
     $('#openBookForm').addEventListener('click', () => openBookForm(null));
     $('#videoForm').addEventListener('submit', submitVideo);
     $('#bookForm').addEventListener('submit', submitBook);
     $('#bookDeleteBtn').addEventListener('click', deleteBook);
     $('#lineSave').addEventListener('click', saveLine);
-    $('#vUrl').addEventListener('input', updatePreview);
-    $('#vUrl').addEventListener('change', updatePreview);
+
+    // 링크를 붙여넣으면 잠깐 기다렸다가 제목을 가져온다 (붙여넣기 직후 중복 요청 막기)
+    let previewTimer = null;
+    const schedulePreview = () => {
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(updatePreview, 300);
+    };
+    $('#vUrl').addEventListener('input', schedulePreview);
+    $('#vUrl').addEventListener('paste', schedulePreview);
+    $('#vUrl').addEventListener('blur', updatePreview);
 
     $('#confirmYes').addEventListener('click', () => answerConfirm(true));
     $('#confirmNo').addEventListener('click', () => answerConfirm(false));
@@ -1084,6 +1131,7 @@
   window.__unnies = {
     get state() { return state; },
     get me() { return me; },
-    setProgress, toggleLike, saveThought, switchTab, applyFont
+    get pickedTitle() { return pickedTitle; },
+    linkOf, coverOf, setProgress, switchTab, applyFont
   };
 })();
