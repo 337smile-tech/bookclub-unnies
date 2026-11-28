@@ -151,7 +151,8 @@ API 약속 (Apps Script)
 ## 7. 검증 결과
 
 `dev/verify.py` 로 모바일 뷰포트(390×844)에서 124개 항목을 자동 확인했습니다 — **124개 모두 통과**.
-(검사 화면은 `dev/verify-shots/` 에 저장되며 저장소에는 올리지 않습니다. README 사진은 `dev/demo-shots.py` 로 다시 만들 수 있습니다.)
+(검사 화면은 `dev/verify-shots/` 에 저장되며 저장소에는 올리지 않습니다. README 사진은 `dev/demo-shots.py`,
+책장 사진은 `dev/shelf-shots.py` 로 다시 만들 수 있습니다.)
 
 - 콘솔 오류 0건, 자바스크립트 예외 0건
 - 이번 주 모임: 영상 카드 + `📺 이번 주 영상 올리기` 만 (질문·생각·공감 0개)
