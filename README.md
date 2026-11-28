@@ -175,7 +175,7 @@ API 약속 (Apps Script)
 
 ## 7. 검증 결과
 
-`dev/verify.py` 로 모바일 뷰포트(390×844)에서 180개 항목을 자동 확인했습니다 — **180개 모두 통과**.
+`dev/verify.py` 로 모바일 뷰포트(390×844)에서 181개 항목을 자동 확인했습니다 — **181개 모두 통과**.
 (검사 화면은 `dev/verify-shots/` 에 저장되며 저장소에는 올리지 않습니다. README 사진은 `dev/demo-shots.py`,
 책장 사진은 `dev/shelf-shots.py` 로 다시 만들 수 있습니다. 크로미움이 기본 경로에 없으면 `UNNIES_CHROMIUM=<브라우저 실행파일>` 로 지정하세요.)
 

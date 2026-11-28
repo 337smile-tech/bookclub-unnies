@@ -566,6 +566,18 @@ try:
         p2.wait_for_timeout(400)
         p2.screenshot(path=os.path.join(OUT, '12-데스크톱-도서실.png'))
 
+        p2.click('.tab-btn[data-tab="album"]')
+        p2.wait_for_timeout(400)
+        wide = p2.evaluate("""(() => {
+            const c = document.querySelector('.photo-card-empty').getBoundingClientRect();
+            const m = document.querySelector('main').getBoundingClientRect();
+            return {card: Math.round(c.width), main: Math.round(m.width),
+                    cols: getComputedStyle(document.querySelector('#photoGrid')).gridTemplateColumns};
+        })()""")
+        check('넓은 화면에서도 오늘 빈 자리는 한 칸 전체로 넓게 나온다',
+              wide['card'] >= wide['main'] - 30, wide)
+        p2.screenshot(path=os.path.join(OUT, '12b-데스크톱-앨범.png'))
+
         # 18) 순번·날짜가 없는 책도 안전하게 움직이는지 (별도 기기 상태에서)
         ctx3 = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
                                    locale='ko-KR', timezone_id='Asia/Seoul', service_workers='block')
