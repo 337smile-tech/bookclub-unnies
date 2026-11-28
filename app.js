@@ -1756,6 +1756,39 @@
     if (!me && presenter) { me = presenter; lsSet(LS.me, me); renderMe(); }
     toast('이번 주 영상을 올렸어요. 고맙습니다!');
     push('addVideo', row);
+    openShareVideoModal(row);
+  }
+
+  let lastShareText = '';
+  function buildShareText(v) {
+    const who = v && v.presenter ? v.presenter + ' 님이 ' : '';
+    const title = v && v.title ? v.title : '이번 주 모임 영상';
+    return '🌸 삶에반한 언니야들\n' + who + '이번 주 영상을 올렸어요!\n\n📺 ' + title + '\n👉 https://337smile-tech.github.io/bookclub-unnies/';
+  }
+
+  function openShareVideoModal(v) {
+    lastShareText = buildShareText(v);
+    const box = $('#shareVideoText');
+    if (box) box.textContent = lastShareText;
+    const nativeBtn = $('#shareVideoNativeBtn');
+    if (nativeBtn) nativeBtn.hidden = !navigator.share;
+    openModal('shareVideoModal');
+  }
+
+  async function copyShareText() {
+    if (!lastShareText) return;
+    try {
+      await navigator.clipboard.writeText(lastShareText);
+      toast('📋 글이 복사됐어요! 단톡방에 붙여넣으세요.');
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = lastShareText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast('📋 글이 복사됐어요! 단톡방에 붙여넣으세요.');
+    }
   }
 
   /* ---------- 동작: 책 추가/수정 ---------- */
@@ -2033,6 +2066,17 @@
 
     $('#confirmYes').addEventListener('click', () => answerConfirm(true));
     $('#confirmNo').addEventListener('click', () => answerConfirm(false));
+
+    $('#shareVideoCopyBtn').addEventListener('click', copyShareText);
+    $('#shareVideoNativeBtn').addEventListener('click', async () => {
+      if (!navigator.share) { copyShareText(); return; }
+      try {
+        await navigator.share({ title: '삶에반한 언니야들', text: lastShareText });
+        closeModal('shareVideoModal');
+      } catch (e) {
+        if (e && e.name !== 'AbortError') copyShareText();
+      }
+    });
 
     $$('[data-close]').forEach(btn => {
       btn.addEventListener('click', () => closeModal(btn.dataset.close));

@@ -1625,3 +1625,24 @@ html[data-font="large"] .tab-label { font-size: 0.68rem; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.share-preview {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 10px 0 14px;
+  color: var(--ink);
+}
+.modal-actions-col {
+  flex-direction: column;
+  gap: 8px;
+}
+.modal-actions-col .btn {
+  width: 100%;
+}
