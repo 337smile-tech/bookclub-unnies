@@ -1,0 +1,352 @@
+/**
+ * 삶에반한 언니야들 — 구글 시트 연동 (Google Apps Script)
+ * ------------------------------------------------------------
+ * 준비
+ *  1) 구글 시트 「삶에반한-언니야들-독서모임-DB」를 엽니다.
+ *     (탭: videos / comments / books / progress)
+ *  2) 확장 프로그램 → Apps Script 를 열고 이 파일 내용을 모두 붙여넣습니다.
+ *  3) SHEET_ID 는 아래에 이미 들어 있습니다. (다른 시트를 쓸 때만 바꾸세요)
+ *  4) 배포 → 새 배포 → 유형: 웹 앱
+ *       - 설명: 언니야들 웹앱
+ *       - 다음 사용자로 실행: 나
+ *       - 액세스 권한: 모든 사용자 (익명)   ← 이게 꼭 필요해요
+ *     → 배포 → 나온 웹 앱 URL(.../exec)을 복사
+ *  5) 웹앱의 ⚙️ 연결 설정에 그 URL을 붙여넣으면 끝.
+ *
+ * 입장 코드를 쓰고 싶으면 CLUB_CODE 에 값을 넣으세요. 비워 두면 바로 통과합니다.
+ */
+
+var SHEET_ID = '18s8ePnSvXESpWfGmutPMMU4U6nGP-H0Nx1fHYq9eoVE';
+var CLUB_CODE = '';   // 예: '2027'  (비워 두면 입장 코드 없음)
+
+var SCHEMA = {
+  videos:   ['id', 'week', 'title', 'url', 'videoId', 'presenter', 'questions', 'createdAt'],
+  comments: ['id', 'videoId', 'name', 'text', 'createdAt', 'likes'],
+  books:    ['id', 'order', 'title', 'author', 'category', 'startDate', 'endDate', 'status', 'oneLiner', 'oneLinerBy', 'updatedAt'],
+  progress: ['bookId', 'name', 'status', 'updatedAt']
+};
+
+var DATE_COLS = ['startDate', 'endDate'];
+
+/* ───────────── 들어오는 요청 ───────────── */
+
+function doGet(e) {
+  try {
+    var p = (e && e.parameter) || {};
+    if (!checkCode(p.code)) return json({ ok: false, error: '입장 코드가 맞지 않아요.' });
+    var action = p.action || 'all';
+    if (action === 'all') return json(readAll());
+    if (action === 'ping') return json({ ok: true, at: new Date().toISOString() });
+    return json({ ok: false, error: '알 수 없는 요청: ' + action });
+  } catch (err) {
+    return json({ ok: false, error: String(err) });
+  }
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var body = {};
+    if (e && e.postData && e.postData.contents) body = JSON.parse(e.postData.contents);
+    if (!checkCode(body.code)) return json({ ok: false, error: '입장 코드가 맞지 않아요.' });
+
+    lock.waitLock(20000);
+    var action = body.action;
+    var p = body.payload || {};
+    var result;
+
+    switch (action) {
+      case 'addVideo':    result = addVideo(p); break;
+      case 'addComment':  result = addComment(p); break;
+      case 'toggleLike':  result = toggleLike(p); break;
+      case 'updateBook':  result = updateBook(p); break;
+      case 'addBook':     result = addBook(p); break;
+      case 'setProgress': result = setProgress(p); break;
+      default: return json({ ok: false, error: '알 수 없는 요청: ' + action });
+    }
+    return json(result && result.ok === false ? result : { ok: true, data: result });
+  } catch (err) {
+    return json({ ok: false, error: String(err) });
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
+  }
+}
+
+function checkCode(code) {
+  if (!CLUB_CODE) return true;
+  return String(code || '').trim() === String(CLUB_CODE);
+}
+
+function json(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ───────────── 읽기 ───────────── */
+
+function readAll() {
+  return {
+    ok: true,
+    videos: readSheet('videos').map(function (r) {
+      r.questions = splitLines(r.questions);
+      return r;
+    }),
+    comments: readSheet('comments').map(function (r) {
+      r.likes = splitList(r.likes);
+      return r;
+    }),
+    books: readSheet('books'),
+    progress: readSheet('progress'),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function sh(name) {
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+  ensureHeader(sheet, SCHEMA[name]);
+  return sheet;
+}
+
+function ensureHeader(sheet, cols) {
+  var first = sheet.getRange(1, 1, 1, cols.length).getValues()[0];
+  var empty = first.join('') === '';
+  if (empty) {
+    sheet.getRange(1, 1, 1, cols.length).setValues([cols]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, cols.length).setFontWeight('bold');
+  }
+}
+
+function readSheet(name) {
+  var sheet = sh(name);
+  var cols = SCHEMA[name];
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var values = sheet.getRange(2, 1, last - 1, cols.length).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = {};
+    var blank = true;
+    for (var c = 0; c < cols.length; c++) {
+      var v = values[i][c];
+      if (v instanceof Date) {
+        v = Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      }
+      if (v !== '' && v !== null) blank = false;
+      row[cols[c]] = v === null ? '' : v;
+    }
+    if (!blank) out.push(row);
+  }
+  return out;
+}
+
+function splitLines(v) {
+  if (Array.isArray(v)) return v;
+  return String(v || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+function splitList(v) {
+  if (Array.isArray(v)) return v;
+  return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+/* ───────────── 쓰기 ───────────── */
+
+function appendRow(name, obj) {
+  var sheet = sh(name);
+  var cols = SCHEMA[name];
+  var row = cols.map(function (c) {
+    var v = obj[c];
+    if (v === undefined || v === null) return '';
+    if (Array.isArray(v)) return v.join('\n');
+    return v;
+  });
+  sheet.appendRow(row);
+  return obj;
+}
+
+function findRow(name, field, value) {
+  var sheet = sh(name);
+  var cols = SCHEMA[name];
+  var idx = cols.indexOf(field);
+  if (idx < 0) return -1;
+  var last = sheet.getLastRow();
+  if (last < 2) return -1;
+  var col = sheet.getRange(2, idx + 1, last - 1, 1).getValues();
+  for (var i = 0; i < col.length; i++) {
+    if (String(col[i][0]) === String(value)) return i + 2; // 실제 행 번호
+  }
+  return -1;
+}
+
+function updateRowValues(name, rowIndex, fields) {
+  var sheet = sh(name);
+  var cols = SCHEMA[name];
+  Object.keys(fields).forEach(function (k) {
+    var c = cols.indexOf(k);
+    if (c < 0) return;
+    var v = fields[k];
+    if (v === undefined || v === null) v = '';
+    if (Array.isArray(v)) v = v.join('\n');
+    sheet.getRange(rowIndex, c + 1).setValue(v);
+  });
+}
+
+/* ───────────── 기능들 ───────────── */
+
+function addVideo(p) {
+  if (!p.id || !p.videoId) return { ok: false, error: '영상 정보가 부족해요.' };
+  if (findRow('videos', 'id', p.id) > 0) return { ok: true }; // 같은 요청이 두 번 와도 하나만
+  appendRow('videos', {
+    id: p.id,
+    week: p.week || '',
+    title: p.title || '',
+    url: p.url || '',
+    videoId: p.videoId || '',
+    presenter: p.presenter || '',
+    questions: p.questions || [],
+    createdAt: p.createdAt || new Date().toISOString()
+  });
+  return { ok: true };
+}
+
+function addComment(p) {
+  if (!p.id || !p.text) return { ok: false, error: '내용이 비어 있어요.' };
+  if (findRow('comments', 'id', p.id) > 0) return { ok: true };
+  appendRow('comments', {
+    id: p.id,
+    videoId: p.videoId || '',
+    name: p.name || '',
+    text: p.text || '',
+    createdAt: p.createdAt || new Date().toISOString(),
+    likes: ''
+  });
+  return { ok: true };
+}
+
+function toggleLike(p) {
+  if (!p.commentId) return { ok: false, error: '어느 글인지 알 수 없어요.' };
+  var rowIndex = findRow('comments', 'id', p.commentId);
+  if (rowIndex < 0) return { ok: false, error: '글을 찾지 못했어요.' };
+  var sheet = sh('comments');
+  var col = SCHEMA.comments.indexOf('likes') + 1;
+  var likes = splitList(sheet.getRange(rowIndex, col).getValue());
+  var name = String(p.name || '');
+  var has = likes.indexOf(name) >= 0;
+  var want = (typeof p.liked === 'boolean') ? p.liked : !has;
+  if (want && !has) likes.push(name);
+  if (!want && has) likes = likes.filter(function (n) { return n !== name; });
+  sheet.getRange(rowIndex, col).setValue(likes.join(','));
+  return { ok: true, likes: likes };
+}
+
+function updateBook(p) {
+  if (!p.id) return { ok: false, error: '어느 책인지 알 수 없어요.' };
+  var rowIndex = findRow('books', 'id', p.id);
+  if (rowIndex < 0) return { ok: false, error: '책을 찾지 못했어요.' };
+  var fields = p.fields || {};
+
+  if (fields.deleted) {
+    sh('books').deleteRow(rowIndex);
+    // 진도 기록도 함께 정리
+    var sheet = sh('progress');
+    var last = sheet.getLastRow();
+    if (last >= 2) {
+      var vals = sheet.getRange(2, 1, last - 1, 1).getValues();
+      for (var i = vals.length - 1; i >= 0; i--) {
+        if (String(vals[i][0]) === String(p.id)) sheet.deleteRow(i + 2);
+      }
+    }
+    return { ok: true };
+  }
+
+  fields.updatedAt = new Date().toISOString();
+  updateRowValues('books', rowIndex, fields);
+  return { ok: true };
+}
+
+function addBook(p) {
+  if (!p.id || !p.title) return { ok: false, error: '책 제목이 필요해요.' };
+  if (findRow('books', 'id', p.id) > 0) return { ok: true };
+  appendRow('books', {
+    id: p.id,
+    order: p.order || '',
+    title: p.title,
+    author: p.author || '',
+    category: p.category || '',
+    startDate: p.startDate || '',
+    endDate: p.endDate || '',
+    status: p.status || '시작 전',
+    oneLiner: p.oneLiner || '',
+    oneLinerBy: p.oneLinerBy || '',
+    updatedAt: p.updatedAt || new Date().toISOString()
+  });
+  return { ok: true };
+}
+
+function setProgress(p) {
+  if (!p.bookId || !p.name) return { ok: false, error: '책과 이름이 필요해요.' };
+  var now = new Date().toISOString();
+  var sheet = sh('progress');
+  var cols = SCHEMA.progress;
+  var last = sheet.getLastRow();
+  if (last >= 2) {
+    var vals = sheet.getRange(2, 1, last - 1, cols.length).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      if (String(vals[i][0]) === String(p.bookId) && String(vals[i][1]) === String(p.name)) {
+        updateRowValues('progress', i + 2, { status: p.status || '', updatedAt: now });
+        return { ok: true };
+      }
+    }
+  }
+  appendRow('progress', { bookId: p.bookId, name: p.name, status: p.status || '', updatedAt: now });
+  return { ok: true };
+}
+
+/* ───────────── 관리용(스크립트 편집기에서 직접 실행) ───────────── */
+
+/** 시트 탭 4개와 머리글을 만들고, 비어 있으면 2027년 26권을 채웁니다. */
+function setupSheet() {
+  Object.keys(SCHEMA).forEach(function (name) { sh(name); });
+  var books = sh('books');
+  if (books.getLastRow() < 2) {
+    var seed = [
+      ['b00', 0, '불변의 법칙', '모건 하우절', '경제/경영', '2026-11-21', '2026-12-04', '읽고 있어요', '', ''],
+      ['b01', 1, '시추에이티드', '앤절라 더크워스', '자기 계발', '2027-01-01', '2027-01-14', '시작 전', '', ''],
+      ['b02', 2, '머니 트렌드 2027', '정태익 외', '경제/경영', '2027-01-15', '2027-01-28', '시작 전', '', ''],
+      ['b03', 3, '나의 첫 번째 부동산 교과서', '송희구', '경제/경영', '2027-01-29', '2027-02-11', '시작 전', '', ''],
+      ['b04', 4, '따라 하면 무조건 돈 버는 실전 부동산 경매: 수익실현편', '유근용', '경제/경영', '2027-02-12', '2027-02-25', '시작 전', '', ''],
+      ['b05', 5, '이 ETF는 꼭 사십시오!', '김범곤', '경제/경영', '2027-02-26', '2027-03-11', '시작 전', '', ''],
+      ['b06', 6, '트라이브즈', '세스 고딘', '경제/경영', '2027-03-12', '2027-03-25', '시작 전', '', ''],
+      ['b07', 7, '시대예보: 경량문명의 탄생', '송길영', '경제/경영', '2027-03-26', '2027-04-08', '시작 전', '', ''],
+      ['b08', 8, '일의 감각', '조수용', '경제/경영', '2027-04-09', '2027-04-22', '시작 전', '', ''],
+      ['b09', 9, '마케팅 천재의 돈 버는 공식', '장문정', '경제/경영', '2027-04-23', '2027-05-06', '시작 전', '', ''],
+      ['b10', 10, '이름값 경제학', '조연심', '경제/경영', '2027-05-07', '2027-05-20', '시작 전', '', ''],
+      ['b11', 11, '자율주행경영', '신규섭', '경제/경영', '2027-05-21', '2027-06-03', '시작 전', '', ''],
+      ['b12', 12, 'AI 에이전트, 우리는 이렇게 씁니다', '서재오, 전용원', '경제/경영', '2027-06-04', '2027-06-17', '시작 전', '', ''],
+      ['b13', 13, 'AI가 추천하는 브랜드의 비밀', '최재용 외', '경제/경영', '2027-06-18', '2027-07-01', '시작 전', '', ''],
+      ['b14', 14, '서늘한 대화', '정재승', '인문교양', '2027-07-02', '2027-07-15', '시작 전', '', ''],
+      ['b15', 15, '김경일의 마음 트래킹', '김경일', '인문교양', '2027-07-16', '2027-07-29', '시작 전', '', ''],
+      ['b16', 16, '주의를 기울이는 법', '롭 워커', '인문교양', '2027-07-30', '2027-08-12', '시작 전', '', ''],
+      ['b17', 17, '사고의 품격', '투리 문테', '인문교양', '2027-08-13', '2027-08-26', '시작 전', '', ''],
+      ['b18', 18, '색조로 읽는 마음', '정난희', '인문교양', '2027-08-27', '2027-09-09', '시작 전', '', ''],
+      ['b19', 19, '어디에도 속하지 않을 권리', '최재목', '인문교양', '2027-09-10', '2027-09-23', '시작 전', '', ''],
+      ['b20', 20, '옥스브리지의 철학 수업', '고요엘', '인문교양', '2027-09-24', '2027-10-07', '시작 전', '', ''],
+      ['b21', 21, '마음의 어휘력', '조아란 외', '인문교양', '2027-10-08', '2027-10-21', '시작 전', '', ''],
+      ['b22', 22, '유혹하는 글쓰기', '스티븐 킹', '인문교양', '2027-10-22', '2027-11-04', '시작 전', '', ''],
+      ['b23', 23, '뇌는 어떻게 의지를 만드는가', '가브리엘라 스반베리', '자기 계발', '2027-11-05', '2027-11-18', '시작 전', '', ''],
+      ['b24', 24, '나를 지키는 뇌과학', '여르미', '자기 계발', '2027-11-19', '2027-12-02', '시작 전', '', ''],
+      ['b25', 25, '나뭇잎 프레디 이야기', '레오 버스카글리아 · 엄유진', '인문교양', '2027-12-03', '2027-12-16', '시작 전', '', ''],
+      ['b26', 26, '다정함이 살아남는다', '브라이언 헤어, 버네사 우즈', '인문교양', '2027-12-17', '2027-12-30', '시작 전', '', '']
+    ];
+    var now = new Date().toISOString();
+    books.getRange(2, 1, seed.length, 11).setValues(seed.map(function (r) {
+      return r.concat([now]);   // 10개 항목 + updatedAt = 11칸
+    }));
+  }
+  return '준비 완료';
+}
