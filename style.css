@@ -423,6 +423,16 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
 
 .zoom-id b { font-weight: 700; color: var(--brown); }
 
+.zoom-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.zoom-footer .zoom-id { margin-top: 0; }
+.zoom-edit-btn { font-size: 0.8rem; padding: 4px 10px; min-height: 0; }
+
 /* ───────── 영상 카드 ───────── */
 .video-card { padding: 16px 14px 18px; }
 

@@ -14,7 +14,13 @@
     font: 'unnies_font_v1',
     pending: 'unnies_pending_v1',
     seed: 'unnies_seed_v1',
-    videoSeed: 'unnies_video_seed_v1'
+    videoSeed: 'unnies_video_seed_v1',
+    zoom: 'unnies_zoom_v1'
+  };
+
+  const DEFAULT_ZOOM = {
+    url: 'https://us06web.zoom.us/j/81848875113?pwd=GZ1KmZv9h9StpXBhlo2aa0xX0vmqOp.1',
+    meetingId: '818 4887 5113'
   };
 
   const DAY = 24 * 60 * 60 * 1000;
@@ -178,6 +184,7 @@
   let clubCode = lsGet(LS.code) || '';
   let pending = readJSON(LS.pending, []);
   let syncState = 'demo'; // demo | online | error | loading
+  let zoomInfo = readJSON(LS.zoom, null) || DEFAULT_ZOOM;
 
   /* ---------- 작은 도우미 ---------- */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -428,6 +435,10 @@
       if (Array.isArray(data.comments)) state.comments = data.comments;
       if (Array.isArray(data.progress)) state.progress = data.progress;
       if (Array.isArray(data.photos) && data.photos.length) state.photos = dropDemoPhotos(data.photos);
+      if (data.zoom && data.zoom.url) {
+        zoomInfo = data.zoom;
+        lsSet(LS.zoom, JSON.stringify(zoomInfo));
+      }
       saveState();
       setSync('online');
       await flushPending(true);
@@ -898,8 +909,26 @@
     try { rec.start(); } catch (e) { btn.classList.remove('is-listening'); }
   }
 
+  /* ---------- Zoom 카드 ---------- */
+  function renderZoomCard() {
+    const z = zoomInfo || DEFAULT_ZOOM;
+    const joinEl = $('#zoomJoin');
+    const idEl = $('#zoomMeetingId');
+    if (joinEl) joinEl.href = z.url || DEFAULT_ZOOM.url;
+    if (idEl) idEl.textContent = z.meetingId || DEFAULT_ZOOM.meetingId;
+  }
+
+  function openZoomForm() {
+    const z = zoomInfo || DEFAULT_ZOOM;
+    $('#zUrl').value = z.url || DEFAULT_ZOOM.url;
+    $('#zMeetingId').value = z.meetingId || DEFAULT_ZOOM.meetingId;
+    $('#zUpdatedBy').value = me || '';
+    openModal('zoomModal');
+  }
+
   /* ---------- 화면 그리기 ---------- */
   function renderAll() {
+    renderZoomCard();
     renderVideo();
     renderBooks();
     renderArchive();
@@ -2055,6 +2084,22 @@
     $('#vUrl').addEventListener('input', schedulePreview);
     $('#vUrl').addEventListener('paste', schedulePreview);
     $('#vUrl').addEventListener('blur', updatePreview);
+
+    // Zoom 링크 수정
+    $('#zoomEditBtn').addEventListener('click', openZoomForm);
+    $('#zoomForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const url = $('#zUrl').value.trim();
+      const meetingId = $('#zMeetingId').value.trim();
+      const updatedBy = $('#zUpdatedBy').value.trim() || me || '';
+      if (!url) { toast('Zoom 링크를 입력해 주세요.'); return; }
+      zoomInfo = { url, meetingId, updatedBy, updatedAt: new Date().toISOString() };
+      lsSet(LS.zoom, JSON.stringify(zoomInfo));
+      renderZoomCard();
+      closeModal('zoomModal');
+      toast('Zoom 링크를 저장했어요.');
+      push('setZoom', zoomInfo);
+    });
 
     // 영상 카드·지난 이야기의 「✏️ 링크 수정」
     document.addEventListener('click', e => {

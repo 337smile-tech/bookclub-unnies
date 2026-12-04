@@ -1,10 +1,10 @@
 /* 삶에반한 언니야들 — 오프라인에서도 열리게 하는 아주 단순한 캐시 */
-const CACHE = 'unnies-v11';
+const CACHE = 'unnies-v12';
 const SHELL = [
   './',
   './index.html',
-  './style.css?v=11',
-  './app.js?v=11',
+  './style.css?v=12',
+  './app.js?v=12',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

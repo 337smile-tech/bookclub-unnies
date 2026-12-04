@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
-<link rel="stylesheet" href="style.css?v=11" />
+<link rel="stylesheet" href="style.css?v=12" />
 </head>
 <body>
 
@@ -58,7 +58,10 @@
       <a class="btn btn-block zoom-btn" id="zoomJoin"
          href="https://us06web.zoom.us/j/81848875113?pwd=GZ1KmZv9h9StpXBhlo2aa0xX0vmqOp.1"
          target="_blank" rel="noopener noreferrer">Zoom 모임 바로 들어가기</a>
-      <p class="zoom-id">회의 ID <b>818 4887 5113</b></p>
+      <div class="zoom-footer">
+        <p class="zoom-id">회의 ID <b id="zoomMeetingId">818 4887 5113</b></p>
+        <button class="btn btn-ghost btn-sm zoom-edit-btn" id="zoomEditBtn" type="button">✏️ 링크 수정</button>
+      </div>
     </article>
 
     <article class="card video-card" id="videoCard" aria-live="polite"></article>
@@ -310,6 +313,29 @@
   </div>
 </div>
 
+<!-- Zoom 링크 수정 -->
+<div id="zoomModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="zoomModalTitle">
+  <div class="modal-box">
+    <h2 class="modal-title" id="zoomModalTitle">✏️ Zoom 링크 수정</h2>
+    <form id="zoomForm">
+      <label class="field-label" for="zUrl">Zoom 초대 링크</label>
+      <input id="zUrl" type="text" inputmode="url" placeholder="https://us06web.zoom.us/j/..." />
+      <p class="field-help">Zoom에서 <b>초대 링크 복사</b> 하신 뒤 여기에 붙여넣으세요.</p>
+
+      <label class="field-label" for="zMeetingId">회의 ID <span class="opt">(숫자만)</span></label>
+      <input id="zMeetingId" type="text" inputmode="numeric" placeholder="예) 818 4887 5113" />
+
+      <label class="field-label" for="zUpdatedBy">수정한 사람</label>
+      <input id="zUpdatedBy" type="text" placeholder="이름" />
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost btn-lg" data-close="zoomModal">그만두기</button>
+        <button type="submit" class="btn btn-primary btn-lg" id="zoomSubmit">저장하기</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- 연결 설정 -->
 <div id="settingsModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
   <div class="modal-box">
@@ -353,6 +379,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

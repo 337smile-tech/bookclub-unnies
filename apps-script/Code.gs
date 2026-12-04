@@ -24,7 +24,8 @@ var SCHEMA = {
   comments: ['id', 'videoId', 'name', 'text', 'createdAt', 'likes'],
   books:    ['id', 'order', 'title', 'author', 'category', 'startDate', 'endDate', 'status', 'oneLiner', 'oneLinerBy', 'updatedAt', 'cover', 'link'],
   progress: ['bookId', 'name', 'status', 'updatedAt'],
-  photos:   ['id', 'date', 'caption', 'photoUrl', 'uploader', 'createdAt']
+  photos:   ['id', 'date', 'caption', 'photoUrl', 'uploader', 'createdAt'],
+  settings: ['key', 'value', 'updatedAt', 'updatedBy']
 };
 
 /* 사진 한 칸에 들어갈 수 있는 글자 수 (구글 시트 셀 제한 50,000자보다 조금 적게) */
@@ -69,6 +70,7 @@ function doPost(e) {
       case 'setProgress': result = setProgress(p); break;
       case 'addPhoto':    result = addPhoto(p); break;
       case 'deletePhoto': result = deletePhoto(p); break;
+      case 'setZoom':     result = setZoomSetting(p); break;
       default: return json({ ok: false, error: '알 수 없는 요청: ' + action });
     }
     return json(result && result.ok === false ? result : { ok: true, data: result });
@@ -105,6 +107,7 @@ function readAll() {
     books: readSheet('books'),
     progress: readSheet('progress'),
     photos: readSheet('photos'),
+    zoom: readSetting('zoom'),
     updatedAt: new Date().toISOString()
   };
 }
@@ -374,6 +377,40 @@ function deletePhoto(p) {
   var rowIndex = findRow('photos', 'id', p.id);
   if (rowIndex < 0) return { ok: true };   // 이미 지워졌으면 그대로 성공
   sh('photos').deleteRow(rowIndex);
+  return { ok: true };
+}
+
+/* ───────────── 설정(settings 시트) ───────────── */
+
+function readSetting(key) {
+  var sheet = sh('settings');
+  var last = sheet.getLastRow();
+  if (last < 2) return null;
+  var values = sheet.getRange(2, 1, last - 1, 2).getValues();
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][0] || '').trim() === key) {
+      try { return JSON.parse(values[i][1]); } catch (e) { return String(values[i][1]); }
+    }
+  }
+  return null;
+}
+
+function setZoomSetting(p) {
+  if (!p.url) return { ok: false, error: 'url이 필요해요.' };
+  var sheet = sh('settings');
+  var last = sheet.getLastRow();
+  var val = JSON.stringify({ url: p.url, meetingId: p.meetingId || '', updatedBy: p.updatedBy || '' });
+  var row = ['zoom', val, new Date().toISOString(), p.updatedBy || ''];
+  if (last >= 2) {
+    var keys = sheet.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < keys.length; i++) {
+      if (String(keys[i][0] || '').trim() === 'zoom') {
+        sheet.getRange(i + 2, 1, 1, 4).setValues([row]);
+        return { ok: true };
+      }
+    }
+  }
+  sheet.appendRow(row);
   return { ok: true };
 }
 
