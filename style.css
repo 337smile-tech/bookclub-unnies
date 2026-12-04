@@ -674,7 +674,13 @@ input::placeholder, textarea::placeholder { color: #8A7A6E; opacity: 1; }
   padding: 5px 12px;
   border-radius: 12px;
   line-height: 1.45;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  transition: filter 0.15s;
 }
+button.cb-period:hover { filter: brightness(0.9); }
+button.cb-period:active { filter: brightness(0.8); }
 
 .cb-line {
   margin-top: 12px;

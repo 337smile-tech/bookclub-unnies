@@ -1019,7 +1019,7 @@
           '<div class="cb-info">' +
             '<h2 class="cb-title">' + esc(book.title) + '</h2>' +
             '<p class="cb-author">' + esc(book.author || '지은이 미정') + (book.category ? ' · ' + esc(book.category) : '') + '</p>' +
-            '<span class="cb-period">' + fmtRange(book.startDate, book.endDate) + (dText ? ' · ' + dText : '') + '</span>' +
+            '<button class="cb-period" type="button" data-edit="' + esc(book.id) + '" title="날짜 수정">' + fmtRange(book.startDate, book.endDate) + (dText ? ' · ' + dText : '') + '</button>' +
           '</div>' +
         '</div>' +
         '<a class="btn btn-primary btn-lg btn-block kb-btn" href="' + esc(linkOf(book)) + '" target="_blank" rel="noopener">📖 교보문고에서 보기</a>' +
