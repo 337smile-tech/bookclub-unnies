@@ -926,6 +926,59 @@
     openModal('zoomModal');
   }
 
+  /* ---------- 마크다운 렌더러 (한 문장 / 모임 기록용) ---------- */
+  function inlineMd(text) {
+    return text
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.+?)\*/g, '<em>$1</em>');
+  }
+
+  function renderMarkdown(text) {
+    if (!text) return '';
+    // Zoom AI 인용 마커([인용문], [1], [2]…) 제거
+    var t = text.replace(/\[인용문\]/g, '').replace(/\[\d+\]/g, '').trim();
+    var lines = t.split('\n');
+    var out = [];
+    var inList = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (/^### /.test(line)) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push('<h4 class="note-h4">' + inlineMd(line.slice(4)) + '</h4>');
+      } else if (/^## /.test(line)) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push('<h3 class="note-h3">' + inlineMd(line.slice(3)) + '</h3>');
+      } else if (/^# /.test(line)) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push('<h2 class="note-h2">' + inlineMd(line.slice(2)) + '</h2>');
+      } else if (/^[-*] /.test(line)) {
+        if (!inList) { out.push('<ul class="note-list">'); inList = true; }
+        out.push('<li>' + inlineMd(line.slice(2)) + '</li>');
+      } else if (line === '') {
+        if (inList) { out.push('</ul>'); inList = false; }
+      } else {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push('<p class="note-p">' + inlineMd(line) + '</p>');
+      }
+    }
+    if (inList) out.push('</ul>');
+    return out.join('');
+  }
+
+  function renderOneLiner(b, compact) {
+    if (!b.oneLiner) return '';
+    var text = b.oneLiner;
+    var isFormatted = text.includes('\n') || /^[#\-*]/.test(text.trim());
+    if (isFormatted) {
+      return '<div class="cb-line cb-notes">' + renderMarkdown(text) +
+        '<p class="notes-by"><b>' + esc(b.oneLinerBy || '') + ' 님</b>' +
+        (compact ? '' : ' · 모임 기록') + '</p></div>';
+    }
+    return '<div class="cb-line">"' + esc(text) + '"<br /><b>' +
+      esc(b.oneLinerBy || '') + ' 님의 한 문장</b></div>';
+  }
+
   /* ---------- 화면 그리기 ---------- */
   function renderAll() {
     renderZoomCard();
@@ -1023,9 +1076,7 @@
           '</div>' +
         '</div>' +
         '<a class="btn btn-primary btn-lg btn-block kb-btn" href="' + esc(linkOf(book)) + '" target="_blank" rel="noopener">📖 교보문고에서 보기</a>' +
-        (book.oneLiner
-          ? '<div class="cb-line">“' + esc(book.oneLiner) + '”<br /><b>' + esc(book.oneLinerBy || '') + ' 님의 한 문장</b></div>'
-          : '') +
+        renderOneLiner(book, false) +
         '<div class="progress-buttons">' +
           '<button class="btn ' + (myStatus === '읽고 있어요' ? 'pbtn-on' : 'btn-ghost') + ' btn-lg" data-progress="' + esc(book.id) + '" data-status="읽고 있어요">읽고 있어요</button>' +
           '<button class="btn ' + (myStatus === '다 읽었어요' ? 'pbtn-on' : 'btn-ghost') + ' btn-lg" data-progress="' + esc(book.id) + '" data-status="다 읽었어요">다 읽었어요</button>' +
@@ -1058,7 +1109,7 @@
         '</button>' +
         '<div class="book-body" hidden>' +
           '<p class="book-period-line">' + fmtRange(b.startDate, b.endDate) + (b.category ? ' · ' + esc(b.category) : '') + '</p>' +
-          (b.oneLiner ? '<div class="cb-line">“' + esc(b.oneLiner) + '”<br /><b>' + esc(b.oneLinerBy || '') + ' 님</b></div>' : '') +
+          renderOneLiner(b, true) +
           '<a class="btn btn-primary btn-md btn-block kb-btn" href="' + esc(linkOf(b)) + '" target="_blank" rel="noopener">📖 교보문고에서 보기</a>' +
           '<div class="progress-buttons">' +
             '<button class="btn ' + (myStatus === '읽고 있어요' ? 'pbtn-on' : 'btn-ghost') + ' btn-lg" data-progress="' + esc(b.id) + '" data-status="읽고 있어요">읽고 있어요</button>' +
@@ -1279,10 +1330,14 @@
       host.innerHTML = '<div class="empty">아직 남긴 한 문장이 없어요.<br />도서실에서 <b>✍️ 한 문장 남기기</b>를 눌러 보세요.</div>';
       return;
     }
-    host.innerHTML = rows.map(b =>
-      '<div class="oneliner"><div class="ol-book">' + esc(b.title) + '</div>' +
-      '<div class="ol-text">“' + esc(b.oneLiner) + '”</div>' +
-      '<div class="ol-by">' + esc(b.oneLinerBy || '') + ' 님</div></div>').join('');
+    host.innerHTML = rows.map(b => {
+      var isFormatted = b.oneLiner.includes('\n') || /^[#\-*]/.test(b.oneLiner.trim());
+      return '<div class=”oneliner”><div class=”ol-book”>' + esc(b.title) + '</div>' +
+        (isFormatted
+          ? '<div class=”ol-text ol-notes”>' + renderMarkdown(b.oneLiner) + '</div>'
+          : '<div class=”ol-text”>”' + esc(b.oneLiner) + '”</div>') +
+        '<div class=”ol-by”>' + esc(b.oneLinerBy || '') + ' 님</div></div>';
+    }).join('');
   }
 
   /* ---------- 📸 우리 앨범 ---------- */
@@ -1941,7 +1996,7 @@
     closeModal('lineModal');
     renderBooks();
     renderOneLiners();
-    toast('한 문장을 남겼어요.');
+    toast(text.includes('\n') ? '모임 기록을 남겼어요.' : '한 문장을 남겼어요.');
     push('updateBook', { id: b.id, fields: { oneLiner: text, oneLinerBy: b.oneLinerBy } });
   }
 

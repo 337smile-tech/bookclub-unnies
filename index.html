@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
-<link rel="stylesheet" href="style.css?v=13" />
+<link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
 
@@ -257,8 +257,9 @@
   <div class="modal-box">
     <h2 class="modal-title" id="lineModalTitle">한 문장 남기기</h2>
     <p class="modal-sub" id="lineBookTitle"></p>
+    <p class="field-help">한 문장도 좋고, 줌 메모를 길게 붙여넣어도 돼요. <code>##</code> 큰 제목 · <code>-</code> 목록 · <code>**굵게**</code> 지원해요.</p>
     <div class="input-with-mic">
-      <textarea id="lineText" rows="4" placeholder="이 책에서 가장 마음에 남은 한 문장, 또는 내 한 줄 느낌"></textarea>
+      <textarea id="lineText" rows="6" placeholder="이 책에서 가장 마음에 남은 한 문장, 또는 내 한 줄 느낌&#10;&#10;또는 모임 기록을 여기에 붙여넣으세요."></textarea>
       <button class="mic-btn mic-float" type="button" data-mic="lineText" aria-label="말로 적기">🎤</button>
     </div>
     <div class="modal-actions">
@@ -379,6 +380,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
