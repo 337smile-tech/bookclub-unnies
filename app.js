@@ -1090,8 +1090,13 @@
       bindBookActions(host);
     }
 
-    // 나머지 책 목록
-    const rest = sortedBooks().filter(b => !book || b.id !== book.id);
+    // 나머지 책 목록 — 다 읽은 책은 하단으로
+    const rest = sortedBooks().filter(b => !book || b.id !== book.id)
+      .sort((a, b) => {
+        const da = a.status === '다 읽었어요' ? 1 : 0;
+        const db = b.status === '다 읽었어요' ? 1 : 0;
+        return da - db;
+      });
     const listHost = $('#bookList');
     if (!rest.length) {
       listHost.innerHTML = '<div class="empty">다음 책은 아직 없어요.</div>';
