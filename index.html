@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
-<link rel="stylesheet" href="style.css?v=15" />
+<link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
 
@@ -243,6 +243,19 @@
       <input id="bLink" type="text" inputmode="url" placeholder="https://product.kyobobook.co.kr/detail/..." />
       <p class="field-help"><b>📖 교보문고에서 보기</b> 버튼이 이 주소로 열려요. 비워 두면 책 제목으로 교보문고에서 찾아 줍니다.</p>
 
+      <label class="field-label" for="bWeek1">📖 1주차 기록 <span class="opt">(안 쓰셔도 돼요)</span></label>
+      <div class="input-with-mic">
+        <textarea id="bWeek1" rows="5" placeholder="1주차 모임 요약이나 한 문장을 적어 주세요."></textarea>
+        <button class="mic-btn mic-float" type="button" data-mic="bWeek1" aria-label="1주차 기록 말로 적기">🎤</button>
+      </div>
+
+      <label class="field-label" for="bWeek2">📖 2주차 기록 <span class="opt">(안 쓰셔도 돼요)</span></label>
+      <div class="input-with-mic">
+        <textarea id="bWeek2" rows="5" placeholder="2주차 모임 요약이나 한 문장을 적어 주세요."></textarea>
+        <button class="mic-btn mic-float" type="button" data-mic="bWeek2" aria-label="2주차 기록 말로 적기">🎤</button>
+      </div>
+      <p class="field-help">줌 메모를 그대로 붙여넣어도 돼요. <code>##</code> 큰 제목 · <code>-</code> 목록 · <code>**굵게**</code> 지원해요.</p>
+
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost btn-lg" data-close="bookModal">그만두기</button>
         <button type="submit" class="btn btn-primary btn-lg" id="bookSubmit">저장하기</button>
@@ -257,6 +270,10 @@
   <div class="modal-box">
     <h2 class="modal-title" id="lineModalTitle">한 문장 남기기</h2>
     <p class="modal-sub" id="lineBookTitle"></p>
+    <div class="week-pick" role="group" aria-label="몇 주차 기록인지 고르기">
+      <button type="button" class="btn btn-ghost btn-lg" data-line-week="1" aria-pressed="true">1주차</button>
+      <button type="button" class="btn btn-ghost btn-lg" data-line-week="2" aria-pressed="false">2주차</button>
+    </div>
     <p class="field-help">한 문장도 좋고, 줌 메모를 길게 붙여넣어도 돼요. <code>##</code> 큰 제목 · <code>-</code> 목록 · <code>**굵게**</code> 지원해요.</p>
     <div class="input-with-mic">
       <textarea id="lineText" rows="6" placeholder="이 책에서 가장 마음에 남은 한 문장, 또는 내 한 줄 느낌&#10;&#10;또는 모임 기록을 여기에 붙여넣으세요."></textarea>
@@ -380,6 +397,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

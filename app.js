@@ -966,17 +966,81 @@
     return out.join('');
   }
 
+  /* ---------- 1주차·2주차 기록 ----------
+     시트(books 탭)·Apps Script를 바꾸지 않으려고 oneLiner 한 칸 안에
+     <!--WEEK1--> / <!--WEEK2--> 구분자로 두 주차를 합쳐 저장한다.
+     구분자가 없는 예전 기록은 통째로 1주차로 본다. */
+  const WEEK1_MARK = '<!--WEEK1-->';
+  const WEEK2_MARK = '<!--WEEK2-->';
+
+  function splitWeeks(text) {
+    var t = String(text || '');
+    var i1 = t.indexOf(WEEK1_MARK);
+    var i2 = t.indexOf(WEEK2_MARK);
+    if (i1 < 0 && i2 < 0) return { w1: t.trim(), w2: '' };
+    var w1 = '', w2 = '';
+    if (i2 >= 0) {
+      w2 = t.slice(i2 + WEEK2_MARK.length);
+      var head = t.slice(0, i2);
+      w1 = i1 >= 0 ? head.slice(i1 + WEEK1_MARK.length) : head;
+    } else {
+      w1 = t.slice(i1 + WEEK1_MARK.length);
+    }
+    // 혹시 남은 구분자는 지워서 화면에 보이지 않게
+    var clean = function (x) { return x.split(WEEK1_MARK).join('').split(WEEK2_MARK).join('').trim(); };
+    return { w1: clean(w1), w2: clean(w2) };
+  }
+
+  function joinWeeks(w1, w2) {
+    w1 = String(w1 || '').trim();
+    w2 = String(w2 || '').trim();
+    if (!w2) return w1;   // 2주차가 없으면 예전 모양 그대로 (구분자 없이)
+    return WEEK1_MARK + '\n' + w1 + '\n' + WEEK2_MARK + '\n' + w2;
+  }
+
+  /* 오늘이 그 책의 몇 주차인지 (시작일부터 7일이 지나면 2주차) */
+  function weekOfToday(b) {
+    var start = parseDay(b && b.startDate);
+    if (!start || isNaN(start)) return 1;
+    var diff = Math.floor((parseDay(todayStr()) - start) / DAY);
+    return diff >= 7 ? 2 : 1;
+  }
+
+  function isFormattedNote(text) {
+    return text.includes('\n') || /^[#\-*]/.test(text.trim());
+  }
+
+  function weekBodyHTML(text) {
+    return isFormattedNote(text)
+      ? renderMarkdown(text)
+      : '<p class="note-p week-quote">"' + esc(text) + '"</p>';
+  }
+
+  /* 주차별 접기/펼치기. openLatest면 내용이 있는 가장 최근 주차만 펼친다. */
+  function renderWeekNotes(oneLiner, openLatest) {
+    var w = splitWeeks(oneLiner);
+    var weeks = [{ n: 1, text: w.w1 }, { n: 2, text: w.w2 }].filter(x => x.text);
+    if (!weeks.length) return '';
+    var latest = weeks[weeks.length - 1].n;
+    return weeks.map(x =>
+      '<details class="week-notes"' + (openLatest && x.n === latest ? ' open' : '') + '>' +
+        '<summary class="week-toggle">' +
+          '<span class="week-name">📖 ' + x.n + '주차 기록</span>' +
+          '<span class="week-hint week-hint-closed">보기 ▼</span>' +
+          '<span class="week-hint week-hint-open">접기 ▲</span>' +
+        '</summary>' +
+        '<div class="week-body">' + weekBodyHTML(x.text) + '</div>' +
+      '</details>'
+    ).join('');
+  }
+
   function renderOneLiner(b, compact) {
     if (!b.oneLiner) return '';
-    var text = b.oneLiner;
-    var isFormatted = text.includes('\n') || /^[#\-*]/.test(text.trim());
-    if (isFormatted) {
-      return '<div class="cb-line cb-notes">' + renderMarkdown(text) +
-        '<p class="notes-by"><b>' + esc(b.oneLinerBy || '') + ' 님</b>' +
-        (compact ? '' : ' · 모임 기록') + '</p></div>';
-    }
-    return '<div class="cb-line">"' + esc(text) + '"<br /><b>' +
-      esc(b.oneLinerBy || '') + ' 님의 한 문장</b></div>';
+    var notes = renderWeekNotes(b.oneLiner, !compact);
+    if (!notes) return '';
+    return '<div class="cb-line cb-notes cb-weeks">' + notes +
+      '<p class="notes-by"><b>' + esc(b.oneLinerBy || '') + ' 님</b>' +
+      (compact ? '' : ' · 모임 기록') + '</p></div>';
   }
 
   /* ---------- 화면 그리기 ---------- */
@@ -1335,14 +1399,11 @@
       host.innerHTML = '<div class="empty">아직 남긴 한 문장이 없어요.<br />도서실에서 <b>✍️ 한 문장 남기기</b>를 눌러 보세요.</div>';
       return;
     }
-    host.innerHTML = rows.map(b => {
-      var isFormatted = b.oneLiner.includes('\n') || /^[#\-*]/.test(b.oneLiner.trim());
-      return '<div class=”oneliner”><div class=”ol-book”>' + esc(b.title) + '</div>' +
-        (isFormatted
-          ? '<div class=”ol-text ol-notes”>' + renderMarkdown(b.oneLiner) + '</div>'
-          : '<div class=”ol-text”>”' + esc(b.oneLiner) + '”</div>') +
-        '<div class=”ol-by”>' + esc(b.oneLinerBy || '') + ' 님</div></div>';
-    }).join('');
+    host.innerHTML = rows.map(b =>
+      '<div class="oneliner"><div class="ol-book">' + esc(b.title) + '</div>' +
+        '<div class="ol-text ol-notes">' + renderWeekNotes(b.oneLiner, false) + '</div>' +
+        '<div class="ol-by">' + esc(b.oneLinerBy || '') + ' 님</div></div>'
+    ).join('');
   }
 
   /* ---------- 📸 우리 앨범 ---------- */
@@ -1900,6 +1961,9 @@
       $('#bEnd').value = (b.endDate || '').slice(0, 10);
       $('#bStatus').value = b.status || '시작 전';
       $('#bLink').value = b.link || '';
+      const wk = splitWeeks(b.oneLiner);
+      $('#bWeek1').value = wk.w1;
+      $('#bWeek2').value = wk.w2;
       $('#bookSubmit').textContent = '고친 내용 저장';
       del.hidden = false;
     } else {
@@ -1907,6 +1971,8 @@
       const last = sortedBooks()[sortedBooks().length - 1];
       $('#bStatus').value = '시작 전';
       $('#bLink').value = '';
+      $('#bWeek1').value = '';
+      $('#bWeek2').value = '';
       if (last && last.endDate) {
         const s = new Date(parseDay(last.endDate).getTime() + DAY);
         const e = new Date(s.getTime() + 13 * DAY);
@@ -1932,14 +1998,21 @@
       status: $('#bStatus').value,
       link: $('#bLink').value.trim()
     };
+    const notes = joinWeeks($('#bWeek1').value, $('#bWeek2').value);
 
     if (editingBookId) {
       const b = state.books.find(x => x.id === editingBookId);
       if (!b) return;
+      // 기록이 실제로 바뀌었을 때만 oneLiner를 보낸다 (다른 분 기록을 덮지 않게)
+      if (notes !== joinWeeks(splitWeeks(b.oneLiner).w1, splitWeeks(b.oneLiner).w2)) {
+        fields.oneLiner = notes;
+        fields.oneLinerBy = notes ? (me || '언니') : '';
+      }
       Object.assign(b, fields, { updatedAt: new Date().toISOString(), custom: true });
       saveState();
       closeModal('bookModal');
       renderBooks();
+      renderOneLiners();
       toast('책 정보를 고쳤어요.');
       push('updateBook', { id: editingBookId, fields: fields });
     } else {
@@ -1947,8 +2020,8 @@
       const row = {
         id: newId('b'),
         order: (orders.length ? Math.max.apply(null, orders) : 0) + 1,
-        oneLiner: '',
-        oneLinerBy: '',
+        oneLiner: notes,
+        oneLinerBy: notes ? (me || '언니') : '',
         cover: '',
         updatedAt: new Date().toISOString()
       };
@@ -1979,13 +2052,26 @@
 
   /* ---------- 동작: 한 문장 ---------- */
   let lineBookId = null;
+  let lineWeek = 1;
+
+  function setLineWeek(n) {
+    const b = state.books.find(x => x.id === lineBookId);
+    lineWeek = n === 2 ? 2 : 1;
+    $$('[data-line-week]').forEach(btn => {
+      const on = Number(btn.dataset.lineWeek) === lineWeek;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const w = splitWeeks(b ? b.oneLiner : '');
+    $('#lineText').value = lineWeek === 2 ? w.w2 : w.w1;
+  }
 
   function openLineModal(bookId) {
     const b = state.books.find(x => x.id === bookId);
     if (!b) return;
     lineBookId = bookId;
     $('#lineBookTitle').textContent = '「' + b.title + '」';
-    $('#lineText').value = b.oneLiner || '';
+    setLineWeek(weekOfToday(b));
     openModal('lineModal');
   }
 
@@ -1994,15 +2080,17 @@
     if (!text) { toast('한 문장을 적어 주세요.'); $('#lineText').focus(); return; }
     const b = state.books.find(x => x.id === lineBookId);
     if (!b) return;
-    b.oneLiner = text;
+    const w = splitWeeks(b.oneLiner);
+    const merged = lineWeek === 2 ? joinWeeks(w.w1, text) : joinWeeks(text, w.w2);
+    b.oneLiner = merged;
     b.oneLinerBy = me || '언니';
     b.updatedAt = new Date().toISOString();
     saveState();
     closeModal('lineModal');
     renderBooks();
     renderOneLiners();
-    toast(text.includes('\n') ? '모임 기록을 남겼어요.' : '한 문장을 남겼어요.');
-    push('updateBook', { id: b.id, fields: { oneLiner: text, oneLinerBy: b.oneLinerBy } });
+    toast(lineWeek + '주차 ' + (text.includes('\n') ? '모임 기록을' : '한 문장을') + ' 남겼어요.');
+    push('updateBook', { id: b.id, fields: { oneLiner: merged, oneLinerBy: b.oneLinerBy } });
   }
 
   /* ---------- 설정 ---------- */
@@ -2134,6 +2222,9 @@
     $('#bookForm').addEventListener('submit', submitBook);
     $('#bookDeleteBtn').addEventListener('click', deleteBook);
     $('#lineSave').addEventListener('click', saveLine);
+    $$('[data-line-week]').forEach(btn => {
+      btn.addEventListener('click', () => setLineWeek(Number(btn.dataset.lineWeek)));
+    });
 
     // 링크를 붙여넣으면 잠깐 기다렸다가 제목을 가져온다 (붙여넣기 직후 중복 요청 막기)
     let previewTimer = null;
